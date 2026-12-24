@@ -7,8 +7,8 @@ You paste the URL of an app you own and place a token file on it to prove it is 
 ## What runs today
 
 - The checks and the proven rule, as plain TypeScript. Covered by tests.
-- A practice target bundled with the tool, with a lever for each flaw. Pull a lever on to stand in for the fix and push a new ticket through.
-- The gate screen: each reset link is a ticket you drag or tap into a station gate. Every push is one real request to the practice target. If the gate opens for the same ticket a second time, the ticket comes back marked PROVEN. Below it: the counts (tried, proved, dropped), the results table and the log.
+- A practice target bundled with the tool, with a switch for each flaw. Turn a switch on to stand in for the fix and push a new link through. It starts with two holes open and one closed, so a first run shows both outcomes.
+- The gate screen: each reset link is a card you drag or tap into a station gate. Every push is one real request to the practice target, and the gate shows the request and its status. On arrival the page makes the first push itself and runs the other two tests, so it opens on 2 tried, 1 proved, 1 dropped. The second push is yours: if the gate opens for the same link again, the link comes back marked PROVEN with what an attacker needs. A refused link comes back VOID and is dropped, which means left out of the report. Below it: the counts, the results table and the log.
 - An ownership gate: a run is refused unless the target serves a matching token at `/.well-known/second-click.txt`.
 
 Run it:
@@ -16,7 +16,7 @@ Run it:
 ```
 npm install
 npm run build
-npm run start        # open the printed URL and push the ticket into the gate
+npm run start        # open the printed URL and push the link into the gate
 npm test             # 26 tests for the core logic
 ```
 
