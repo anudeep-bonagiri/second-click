@@ -15,8 +15,10 @@
   /* the strip of wall the ticket hangs in, and the two cabinets */
   --hand: 152px;
   --h1: clamp(24px, 7.4vw, 30px);
-  --left: 100px;
-  --right: 180px;
+  --left: clamp(84px, 24vw, 100px);
+  --right: clamp(140px, 42vw, 180px);
+  /* the wall of cabinet on each side of the slot */
+  --cheek: 4px;
   color-scheme: light dark;
 }
 
@@ -270,7 +272,7 @@ button {
   height: 56%;
   display: flex;
   align-items: center;
-  font-size: clamp(27px, 21cqi, 60px);
+  font-size: clamp(21px, 23cqi, 60px);
   font-weight: 800;
   font-style: normal;
   line-height: 1;
@@ -350,7 +352,7 @@ button {
 
 .port {
   position: relative;
-  width: calc(100% - 22px);
+  width: calc(100% - var(--cheek));
   height: clamp(64px, 13svh, 112px);
   margin-bottom: -4px;
   flex: none;
@@ -359,12 +361,13 @@ button {
   border: 3px solid var(--card);
   border-radius: 6px;
   overflow: hidden;
-  font-size: 18px;
+  font-size: clamp(16px, 4.6vw, 18px);
   font-weight: 700;
   background: var(--ink) repeating-linear-gradient(0deg, rgba(251, 248, 238, 0.14) 0 2px, transparent 2px 9px);
 }
 
 .port > span {
+  white-space: nowrap;
   padding: 4px 6px 0;
   background: var(--ink);
 }
@@ -395,7 +398,7 @@ button {
 
 .slot {
   height: 13px;
-  width: calc(100% - 22px);
+  width: calc(100% - var(--cheek));
   flex: none;
   background: var(--ink);
   border: 3px solid var(--card);
@@ -939,7 +942,6 @@ button {
 @media (max-width: 719px) and (max-height: 700px) {
   :root {
     --hand: 138px;
-    --left: 88px;
   }
 
   .num {
@@ -983,6 +985,7 @@ button {
     --h1: clamp(34px, 3.6vw, 46px);
     --left: 150px;
     --right: 208px;
+    --cheek: 22px;
   }
 
   .board {
