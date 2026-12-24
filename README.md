@@ -17,8 +17,12 @@ Run it:
 npm install
 npm run build
 npm run start        # open the printed URL and push the link into the gate
-npm test             # 26 tests for the core logic
+npm test             # 30 tests for the core logic and the HTTP runner
 ```
+
+## Runs against a library I did not write
+
+`lib/httpRun.ts` runs the same three checks over real HTTP, with the same rule in `lib/findings.ts`. I ran it on my own machine against a widely used open-source login library on its default settings, with the reset mail caught in memory. Tried 3, proven 1, dropped 2. The library's security policy asks for private reports first, so its name, the check and the run log are not in this repo.
 
 ## Not wired yet
 
