@@ -92,8 +92,8 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
               </>
             ) : (
               <>
-                <i className="tray" />
-                <i className="tray" />
+                <i className="tray">Answer</i>
+                <i className="tray">Answer</i>
               </>
             )}
           </div>

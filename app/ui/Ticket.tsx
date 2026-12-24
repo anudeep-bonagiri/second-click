@@ -25,9 +25,9 @@ const INK = "#14130F";
 const CARD = "#FBF8EE";
 const RED = "#D7191F";
 const GREY = "#D4D1C6";
-const TIMES = ["Not used yet", "Signed in once", "Signed in twice"];
+const TIMES = ["Not used", "Signed in once", "Signed in twice"];
 
-// bare: the same ticket seen through the glass port, where only the holes show.
+// bare: the same ticket seen through the window, where only the holes show.
 export function TicketArt({ bare = false, ...f }: TicketFace & { bare?: boolean }) {
   const holes = f.uses.filter((u) => u.loggedIn);
   const proven = f.stamp === "proven";

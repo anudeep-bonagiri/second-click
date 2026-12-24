@@ -248,11 +248,12 @@ button {
   }
 }
 
-/* between the cabinets: two flaps, and whatever is beyond them */
+/* between the cabinets: a door in two flaps that says Closed, and the word beyond them */
 .passage {
   flex: 1;
   position: relative;
   min-width: 40px;
+  container-type: inline-size;
 }
 
 .passage.beyond::before {
@@ -262,29 +263,65 @@ button {
   background: var(--red);
 }
 
+.word,
 .flap {
   position: absolute;
   top: 16%;
   height: 56%;
+  display: flex;
+  align-items: center;
+  font-size: clamp(27px, 21cqi, 60px);
+  font-weight: 800;
+  font-style: normal;
+  line-height: 1;
+}
+
+.word {
+  inset-inline: 0;
+  justify-content: center;
+  text-align: center;
+  color: var(--line);
+  opacity: 0;
+  transition: opacity 90ms;
+}
+
+.open .word {
+  opacity: 1;
+}
+
+.beyond .word {
+  color: var(--card);
+}
+
+.flap {
   width: calc(50% - 1px);
   background: var(--card);
-  transition: transform 420ms cubic-bezier(0.3, 1.75, 0.45, 1);
+  color: var(--ink);
+  transition:
+    transform 420ms cubic-bezier(0.3, 1.75, 0.45, 1),
+    /* the two halves overlap while the door springs shut, so the word waits */
+    color 60ms 400ms;
 }
 
 .flap.fl {
   left: 0;
+  justify-content: flex-end;
+  padding-right: 2px;
   transform-origin: left center;
   border-radius: 0 12px 12px 0;
 }
 
 .flap.fr {
   right: 0;
+  padding-left: 2px;
   transform-origin: right center;
   border-radius: 12px 0 0 12px;
 }
 
 .passage.open .flap {
   transform: scaleX(0.1);
+  color: transparent;
+  transition-delay: 0s;
 }
 
 .passage.shudder .flap {
@@ -306,38 +343,30 @@ button {
   }
 }
 
-/* the lid: glass port, slot, and the chad bin at the foot */
-.cab.right > * {
-  position: relative;
-  z-index: 1;
-}
-
+/* the reader: a window that says what goes in, over the slot it goes into */
 .lane:not(.win) .cab.right {
   justify-content: center;
-  align-items: flex-start;
-  padding-bottom: 68px;
-}
-
-.cab.right > .bin {
-  position: absolute;
-  z-index: 0;
-  left: 8px;
-  top: 8px;
-  width: calc(100% - 16px);
-  height: calc(100% - 16px);
-  pointer-events: none;
 }
 
 .port {
-  --port: clamp(56px, 11svh, 92px);
-  width: var(--port);
-  height: var(--port);
-  margin-left: calc((100% - 22px - var(--port)) / 2);
+  position: relative;
+  width: calc(100% - 22px);
+  height: clamp(64px, 13svh, 112px);
+  margin-bottom: -4px;
   flex: none;
-  border: 4px solid var(--card);
-  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--card);
+  border-radius: 6px;
   overflow: hidden;
-  background: var(--ink) repeating-linear-gradient(0deg, rgba(251, 248, 238, 0.2) 0 2px, transparent 2px 9px);
+  font-size: 18px;
+  font-weight: 700;
+  background: var(--ink) repeating-linear-gradient(0deg, rgba(251, 248, 238, 0.14) 0 2px, transparent 2px 9px);
+}
+
+.port > span {
+  padding: 4px 6px 0;
+  background: var(--ink);
 }
 
 .port.rolling {
@@ -352,7 +381,7 @@ button {
 
 .die {
   position: absolute;
-  left: 50%;
+  left: calc(50% + var(--die-x, 0px));
   top: 50%;
   width: var(--die, 22px);
   height: var(--die, 22px);
@@ -377,7 +406,6 @@ button {
   flex: none;
   width: 0;
   height: 0;
-  margin-left: calc((100% - 22px) / 2 - 12px);
   border: 12px solid transparent;
   border-top: 0;
   border-bottom: 16px solid var(--card);
@@ -520,10 +548,6 @@ button {
   width: 100%;
 }
 
-.win .arrow {
-  margin-left: 0;
-}
-
 .glass {
   flex: 1;
   width: 100%;
@@ -538,6 +562,12 @@ button {
 
 .tray {
   border: 2px dashed #8d8a7d;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 17px;
+  color: #cfcbbd;
 }
 
 .answer {
@@ -801,6 +831,34 @@ button {
   white-space: nowrap;
 }
 
+/* the way to use it for real: one command, run at home */
+.yours {
+  border-top: 2px solid var(--ink);
+  padding: 20px 0 14px;
+}
+
+.manual .yours h3 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.yours p {
+  margin: 6px 0 12px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.yours code {
+  display: block;
+  padding: 13px 14px 11px;
+  overflow-x: auto;
+  background: var(--ink);
+  color: var(--card);
+  font-family: var(--code);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
 .push[aria-disabled="true"],
 .run[aria-disabled="true"] {
   cursor: default;
@@ -998,6 +1056,10 @@ button {
 
 /* the brand and the speaker share the headline's row, so the gate gets the height */
 @media (min-width: 1100px) {
+  :root {
+    --h1: clamp(34px, 3.1vw, 46px);
+  }
+
   .brand,
   .board nav {
     position: absolute;
@@ -1014,7 +1076,7 @@ button {
   }
 }
 
-/* dark: the field goes near black. Yellow stays for the lines, the bin and the button. */
+/* dark: the field goes near black. Yellow stays for the lines and the button. */
 @media (prefers-color-scheme: dark) {
   :root {
     --field: #1c1b16;

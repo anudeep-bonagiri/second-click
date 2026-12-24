@@ -46,6 +46,7 @@ const CHECKS: { id: Finding["check"]; name: string; flaw: keyof Flaws; fix: stri
 const START: Flaws = { allowLinkReuse: true, allowOldLinkAfterNew: false, discloseAccountExistence: true };
 
 const OWASP = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
+const REPO = "https://github.com/anudeep-bonagiri/second-click";
 const GONE = "The demo app restarted, so here is a new link.";
 const SILENT = "The demo app did not answer. Nothing was tried.";
 
@@ -53,23 +54,23 @@ const SILENT = "The demo app did not answer. Nothing was tried.";
 function board(lane: number, stage: Stage, pulled: boolean): [string, string] {
   if (lane === 0) {
     if (stage === "proven") return ["The gate opened twice for one link.", "Both logins worked, so this hole is proven."];
-    if (stage === "dropped") return ["The second push was refused.", "The fix works, so this check is dropped."];
+    if (stage === "dropped") return ["The second push was refused.", "The fix works. No hole, so this check is dropped."];
     return [
       pulled ? "Push the new link through twice." : "Push the same password reset link through twice.",
       stage === "once"
         ? "It opened, as it should the first time."
         : pulled
           ? "The fix is on: a link stops working once it is used."
-          : "The gate should open once. If it opens again, that is a security hole.",
+          : "The gate should open once. Twice is a security hole.",
     ];
   }
   if (lane === 1) {
     if (stage === "proven") return ["The old link still opened the gate.", "A login worked through it, so this hole is proven."];
-    if (stage === "dropped") return ["The old link was refused.", "The newer link cancelled it, so this check is dropped."];
+    if (stage === "dropped") return ["The old link was refused.", "The newer link cancelled it. No hole, so this check is dropped."];
     return ["Push the older of two reset links.", "The newer link should have cancelled it."];
   }
   if (stage === "proven") return ["The forgot page gives people away.", "The two answers differ, so this hole is proven."];
-  if (stage === "dropped") return ["Both emails get the same answer.", "The fix works, so this check is dropped."];
+  if (stage === "dropped") return ["Both emails get the same answer.", "The fix works. No hole, so this check is dropped."];
   return [
     "Ask the forgot page about two emails.",
     pulled ? "The fix is on: every email gets the same answer." : "Different answers tell a stranger who has an account.",
@@ -383,7 +384,6 @@ export default function Page() {
             behind={lane === 1 ? { title: "New link", serial: serial("newer"), uses: [], spots: 1, stamp: null } : undefined}
             usesLeft={snap ? CHECKS[lane].steps.length - mine.length : 0}
             nextHole={lane === 1 || accepted.length > 0 ? 1 : 0}
-            chads={accepted.map((p) => p.wrong)}
             label={ticketLabel}
             onPass={pass(lane === 0 ? "reuse" : "old")}
             sound={sound}
@@ -394,7 +394,7 @@ export default function Page() {
           <button type="button" className="push" onClick={() => !held && act.go()} aria-disabled={held}>
             {act.label}
           </button>
-          <p className="plate">Demo app. No real email is sent.</p>
+          <p className="plate">Demo app. No real email sent.</p>
         </div>
       </div>
 
@@ -437,6 +437,15 @@ export default function Page() {
           <button type="button" className="go" onClick={startOver}>
             Start over
           </button>
+        </div>
+
+        <div className="yours">
+          <h3>Check your own app</h3>
+          <p>One command runs the same three checks on the app on your computer, and only there.</p>
+          <code>npm run check -- my-app.json</code>
+          <a href={`${REPO}#check-your-own-app`} target="_blank" rel="noopener noreferrer">
+            How to set it up
+          </a>
         </div>
 
         <details>

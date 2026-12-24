@@ -3,7 +3,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Punch } from "../../lib/counter";
 import { TicketArt, HOLES, TICKET_W, TICKET_H, HOLE_R, type TicketFace } from "./Ticket";
-import { Bin } from "./Bin";
 import { prefersStill, sleep, type Sound } from "./sound";
 
 export interface GateHandle {
@@ -32,7 +31,6 @@ interface Props {
   issueId: string | null;
   usesLeft: number;
   nextHole: 0 | 1;
-  chads: boolean[];
   label: string;
   onPass(): Promise<PassResult | null>;
   // True while the ticket is out of the hand.
@@ -50,14 +48,13 @@ const STUB_W = 96;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
-  const { n, lever, face, behind, issueId, chads, label, sound } = props;
+  const { n, lever, face, behind, issueId, label, sound } = props;
   const live = useRef(props);
   live.current = props;
 
   const laneRef = useRef<HTMLElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const portRef = useRef<HTMLDivElement>(null);
-  const cabRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
   const dieRef = useRef<HTMLElement>(null);
@@ -73,7 +70,6 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
   const [beyond, setBeyond] = useState(false);
   const [belt, setBelt] = useState(false);
   const [out, setOut] = useState(false);
-  const [chuteTop, setChuteTop] = useState(60);
 
   const apply = () => {
     const g = geo.current;
@@ -89,13 +85,11 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     const lane = laneRef.current;
     const slot = slotRef.current;
     const port = portRef.current;
-    const cab = cabRef.current;
-    if (!lane || !slot || !port || !cab) return;
+    if (!lane || !slot || !port) return;
     const L = lane.getBoundingClientRect();
     if (L.width === 0) return;
     const s = slot.getBoundingClientRect();
     const p = port.getBoundingClientRect();
-    const c = cab.getBoundingClientRect();
     // Lane 2 holds two links side by side: the old one to push and the newer one's stub.
     const stub = live.current.behind ? STUB_W + 8 : 0;
     // The ticket goes in short edge first, so it is as wide as the slot allows.
@@ -120,7 +114,8 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     lane.style.setProperty("--bx", `${homeX + tw / 2 + 8}px`);
     lane.style.setProperty("--clip", `${slotY}px`);
     lane.style.setProperty("--die", `${((HOLE_R * 2) / TICKET_W) * tw}px`);
-    setChuteTop(Math.round(p.top + p.height / 2 - c.top - 8));
+    // The die comes down where the hole is, left of the ticket's middle.
+    lane.style.setProperty("--die-x", `${((HOLES[0].y - TICKET_H / 2) / TICKET_W) * tw}px`);
     if (phase.current === "hand") {
       pos.current = { ...geo.current.home };
     }
@@ -209,7 +204,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     setGate("shut");
     const still = prefersStill();
     if (fromHand) await tween({ x: g.slotX, y: g.capY, r: -90 }, 280, inOut);
-    // The belt takes it. It stops under the glass port and waits there for the real answer.
+    // The belt takes it. It stops behind the window and waits there for the real answer.
     const depth = g.slotY - g.portCY + ((TICKET_W - HOLES[live.current.nextHole].x) / TICKET_W) * g.tw;
     setBelt(true);
     sound.belt(330);
@@ -352,13 +347,14 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
         </div>
 
         <div className={`passage ${gate}${beyond ? " beyond" : ""}`} aria-hidden="true">
-          <i className="flap fl" />
-          <i className="flap fr" />
+          <b className="word">{beyond && n === 1 ? "Open again" : "Open"}</b>
+          <i className="flap fl">Clo</i>
+          <i className="flap fr">sed</i>
         </div>
 
-        <div className="cab right" ref={cabRef} aria-hidden="true">
-          <Bin chads={chads} chuteTop={chuteTop} resetKey={issueId} />
+        <div className="cab right" aria-hidden="true">
           <div className={`port${belt ? " rolling" : ""}`} ref={portRef}>
+            <span>Insert link</span>
             <div className="tk copy" ref={copyRef} style={{ visibility: out ? "visible" : "hidden" }}>
               <TicketArt {...face} bare />
             </div>
