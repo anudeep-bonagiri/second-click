@@ -28,9 +28,9 @@ const CHECK_TITLES: Record<Finding["check"], string> = {
 };
 
 const OWASP = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
-const LANES = ["same link twice", "old link after a new one", "enquiries"];
+const LANES = ["same link twice", "old link after a new one", "which emails exist"];
 const TABS = ["Same link twice", "Old link after new", "Which emails exist"];
-const GONE = "The practice app was restarted on the server. New tickets issued, nothing counted.";
+const GONE = "The practice app was restarted on the server. New links issued, nothing counted.";
 const SILENT = "The practice app did not answer. Nothing was tried.";
 
 async function call(body: unknown): Promise<{ status: number; data: any }> {
@@ -43,11 +43,15 @@ async function call(body: unknown): Promise<{ status: number; data: any }> {
 }
 
 export default function Page() {
+  // The practice app starts with two holes open and one closed, so a first
+  // run shows both outcomes: proven, and refused and dropped.
   const [flaws, setFlaws] = useState<Flaws>({
     allowLinkReuse: true,
-    allowOldLinkAfterNew: true,
+    allowOldLinkAfterNew: false,
     discloseAccountExistence: true,
   });
+  const [wire, setWire] = useState<Partial<Record<Finding["check"], string>>>({});
+  const [opening, setOpening] = useState<"run" | "done" | "off">("run");
   const [snap, setSnap] = useState<Counter | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -60,6 +64,8 @@ export default function Page() {
   const flawsRef = useRef(flaws);
   const soundRef = useRef<Sound | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLElement>(null);
+  const began = useRef(false);
   const gate1 = useRef<GateHandle>(null);
   const gate2 = useRef<GateHandle>(null);
   const win = useRef<EnquiryHandle>(null);
@@ -79,13 +85,15 @@ export default function Page() {
     setSnap(c);
   };
 
-  // Sign up the test account and ask for the reset links. This is the only
-  // thing the page does by itself: nothing is pushed through a gate until the
-  // visitor does it.
+  const sent = (check: Finding["check"], status: number) =>
+    setWire((w) => ({ ...w, [check]: `POST /api/counter ${status}` }));
+
+  // Sign up the test account and ask for the reset links.
   const issue = useCallback(async (f: Flaws): Promise<Counter | null> => {
     try {
       const r = await call({ action: "issue", flaws: f });
       if (r.status !== 200 || !r.data) throw new Error("no counter");
+      setWire({});
       keep(r.data as Counter);
       return r.data as Counter;
     } catch {
@@ -94,10 +102,36 @@ export default function Page() {
     }
   }, []);
 
+  // The opening run, once, on arrival. The page makes the first push of test 1
+  // and runs tests 2 and 3, each a real request to the practice app. The second
+  // push of test 1 is left for the visitor.
   useEffect(() => {
+    if (began.current) return;
+    began.current = true;
     fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
-    void issue(flawsRef.current);
+    void (async () => {
+      if (!(await issue(flawsRef.current))) return setOpening("off");
+      // No motion here: the answers are on the screen as soon as they are back,
+      // so the first thing a visitor sees is a result.
+      await sleep(80);
+      await gate1.current?.feed(true);
+      await gate2.current?.feed(true);
+      await win.current?.push(true);
+      setOpening((o) => (o === "run" ? "done" : o));
+    })();
   }, [issue]);
+
+  // The cabinets fill whatever height the sign board leaves.
+  useEffect(() => {
+    const b = boardRef.current;
+    if (!b) return;
+    const set = () =>
+      document.documentElement.style.setProperty("--board", `${Math.round(b.getBoundingClientRect().height)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, []);
 
   async function guarded<T>(fn: () => Promise<T>): Promise<T | null> {
     if (busyRef.current) return null;
@@ -130,6 +164,7 @@ export default function Page() {
         setNotice(GONE);
         return null;
       }
+      sent(ticket === "reuse" ? "link-reuse" : "old-link-after-new", r.status);
       const punch = r.data?.punch as PunchRecord | null;
       if (r.status !== 200 || !punch) return null;
       return { punch, commit: () => keep(r.data as Counter) };
@@ -147,6 +182,7 @@ export default function Page() {
           setNotice(GONE);
           return false;
         }
+        sent("account-existence", r.status);
         if (r.status === 200) keep(r.data as Counter);
         return r.status === 200;
       } catch {
@@ -166,6 +202,7 @@ export default function Page() {
           setNotice(GONE);
           return null;
         }
+        sent("account-existence", r.status);
         if (r.status !== 200 || !r.data?.probe) return null;
         const { probe: answer, ...rest } = r.data;
         keep(rest as Counter);
@@ -190,6 +227,7 @@ export default function Page() {
   // Every check in order, through the same gates, each step a real request.
   async function runAll() {
     const gap = prefersStill() ? 120 : 700;
+    setOpening("off");
     document.getElementById("scene")?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth" });
     if (!(await guarded(() => issue(flawsRef.current)))) return;
     goLane(0);
@@ -209,13 +247,17 @@ export default function Page() {
 
   function flip(key: keyof Flaws, on: boolean) {
     const next = { ...flawsRef.current, [key]: on };
+    setOpening("off");
     flawsRef.current = next;
     setFlaws(next);
     // The practice app changed, so the old tickets no longer describe it.
     void guarded(() => issue(next));
   }
 
-  const fresh = () => void guarded(() => issue(flawsRef.current));
+  const fresh = () => {
+    setOpening("off");
+    void guarded(() => issue(flawsRef.current));
+  };
 
   function toggleSound() {
     const next = !soundOn;
@@ -249,6 +291,7 @@ export default function Page() {
   };
   const uses = (ps: PunchRecord[]) => ps.map((p) => ({ status: p.resetStatus, loggedIn: p.loggedIn, wrong: p.wrong }));
   const shortNeed = (f: Finding | null) => (f ? f.attackerNeeds.split(",")[0] : null);
+  const wireFor = (c: Finding["check"]) => wire[c] ?? "no request sent yet";
 
   const reuseFace: TicketFace = {
     ...base("reuse"),
@@ -285,7 +328,7 @@ export default function Page() {
   };
 
   const reuseLabel = !snap
-    ? "Reset link ticket, being issued"
+    ? "Reset link, being issued"
     : `Reset link ${reuseFace.serial}. ${
         reuseP.length === 0
           ? "Not used yet. Press or drag it up to push it into the gate."
@@ -296,7 +339,7 @@ export default function Page() {
               : "The second use was refused. Void."
       }`;
   const oldLabel = !snap
-    ? "Older reset link ticket, being issued"
+    ? "Older reset link, being issued"
     : `Older reset link ${oldFace.serial}. ${
         oldP.length === 0
           ? "A newer link was sent after it. Press or drag it up to push the older one into the gate."
@@ -308,16 +351,24 @@ export default function Page() {
   const tried = t?.tried ?? 0;
   const proved = t?.proven ?? 0;
   const dropped = t?.dropped ?? 0;
+  const plateText = (
+    <p className="plate">
+      <b>Practice run.</b> The app under test is a practice app built into this page. No mail is sent: the Agentboxd
+      inbox is not connected.
+      <span className="plate-more">
+        {" "}
+        On your own app the links would come by real reset mail. That part is not built yet.
+      </span>
+    </p>
+  );
   const plate = (
     <>
-      <p className="plate">
-        Practice app, built into this page. No mail is sent: Agentboxd is not connected.
-      </p>
+      {plateText}
       <a className="report" href="#report">
         Report
       </a>
       <button type="button" className="fresh" onClick={fresh} aria-disabled={busy}>
-        New ticket
+        New link
       </button>
     </>
   );
@@ -327,15 +378,24 @@ export default function Page() {
   return (
     <main>
       <div className="scene" id="scene">
-        <header className="board">
+        <header className="board" ref={boardRef}>
           <div className="board-words">
+            <p className="brand">
+              <b>Second Click</b>
+              <span>Tests a password reset flow for three known holes. Reports only what it proved.</span>
+            </p>
             <h1>
               <span>Push the same reset link</span> <span>through twice.</span>
             </h1>
             <p className="hook">
-              If the gate opens the second time, that is a proven hole.
-{" "}
-              This gate is the practice app on this page and every pass is a real request.
+              If the gate opens the second time, that is a proven hole.{" "}
+              {opening === "run"
+                ? "The page is making the first push."
+                : opening === "done" && reuseP.length === 1
+                  ? "The page made the first push. The second is yours."
+                  : opening === "done"
+                    ? "The page made the first push. You made the second."
+                    : "Every push is yours."}
             </p>
           </div>
           <div className="board-side">
@@ -349,6 +409,7 @@ export default function Page() {
               <span>
                 <b>{dropped}</b> dropped
               </span>
+              <small>dropped = the app refused it, so it is left out of the report</small>
             </p>
             <div className="board-tools">
               <button type="button" className="speaker" role="switch" aria-checked={soundOn} onClick={toggleSound} aria-label="Sound">
@@ -367,6 +428,7 @@ export default function Page() {
         </header>
 
         <div className="yard">
+        <div className="plate-wide">{plateText}</div>
         <nav className="lanes-nav" aria-label="The three tests">
           {TABS.map((name, i) => (
             <button
@@ -387,7 +449,8 @@ export default function Page() {
             ref={gate1}
             n={1}
             sign="Same link, twice"
-            rule={{ text: "Invalidated after they have been used", href: OWASP }}
+            rule={{ head: "OWASP rule", text: "Links must be \u201cinvalidated after they have been used.\u201d", href: OWASP }}
+            wire={wireFor("link-reuse")}
             lever={{
               label: "Cancel links after use",
               on: !flaws.allowLinkReuse,
@@ -410,7 +473,8 @@ export default function Page() {
             ref={gate2}
             n={2}
             sign="Old link after a new one"
-            rule={{ text: "Single use and expire after an appropriate period", href: OWASP }}
+            rule={{ head: "Rule", text: "A new link must cancel the old one." }}
+            wire={wireFor("old-link-after-new")}
             lever={{
               label: "Cancel old links",
               on: !flaws.allowOldLinkAfterNew,
@@ -432,19 +496,24 @@ export default function Page() {
           </Gate>
           <Enquiry
             ref={win}
-            rule={{ text: "Return a consistent message for both existent and non-existent accounts", href: OWASP }}
+            rule={{
+              head: "OWASP rule",
+              text: "\u201cReturn a consistent message for both existent and non-existent accounts.\u201d",
+              href: OWASP,
+            }}
+            wire={wireFor("account-existence")}
             lever={{
-              label: "Same answer",
+              label: "Same answer for all",
               on: !flaws.discloseAccountExistence,
               disabled: busy,
               onChange: (on) => flip("discloseAccountExistence", !on),
             }}
             issueId={snap?.id ?? null}
-            known={tk("reuse")?.email ?? "proven.user@homingbox.net"}
-            unknown={snap?.enquiry?.unknown.email ?? "no.such.user@homingbox.net"}
+            known={tk("reuse")?.email ?? "proven.user@example.com"}
+            unknown={snap?.enquiry?.unknown.email ?? "no.such.user@example.com"}
             enquiry={snap?.enquiry ?? null}
             finding={fAsk}
-            lines={linesFor("account-existence")}
+            lines={linesFor("account-existence").filter((l) => !/^(PROVEN|DROPPED|NOT TESTED)/.test(l))}
             onAsk={ask}
             onProbe={probe}
           >
@@ -468,8 +537,9 @@ export default function Page() {
           </button>
         </div>
         <p className="key">
-          Proved: the second push opened the gate and logged in. Dropped: the app refused it, so it is left out of the
-          report. {allFixed ? "All three levers are on: a clean run reads 0 proved." : ""}
+          Proved: the push that should have been refused opened the gate and logged in. Dropped: the app refused it,
+          so it is left out of the report. On arrival the page makes the first push of test 1 and runs tests 2 and 3
+          itself. Each is a real request to the practice app, shown on the gate as POST /api/counter and its status. {allFixed ? "All three levers are on: a clean run reads 0 proved." : ""}
         </p>
 
         {snap && snap.findings.length > 0 ? (
@@ -497,7 +567,7 @@ export default function Page() {
             </tbody>
           </table>
         ) : (
-          <p className="empty">No check has finished yet. Push a ticket through a gate above.</p>
+          <p className="empty">No check has finished yet. Push a link through a gate above.</p>
         )}
 
         <details>
@@ -516,7 +586,8 @@ export default function Page() {
           <p>
             Each lever is a switch on the practice app. Lever off, the app has that hole. Lever on stands in for the
             three line fix: cancel links after use, cancel old links when a new one is sent, give every address the
-            same answer. Pulling a lever changes the app, so new tickets are issued and the counts start again.
+            same answer. The practice app starts with the second one already on, so a first run shows one dropped
+            check. Pulling a lever changes the app, so new links are issued and the counts start again.
           </p>
           <p>The practice app is a test target bundled with the tool and labelled as one.</p>
         </details>
@@ -524,7 +595,7 @@ export default function Page() {
         <details>
           <summary>What counts as proven</summary>
           <p>
-            A reset link is a ticket good for one ride. A finding is marked PROVEN only when a login succeeds with a
+            A reset link is good for one ride. A finding is marked PROVEN only when a login succeeds with a
             password set through a link that should be dead. Everything short of that login is dropped and never
             counted. Each proven row says what an attacker would need first.
           </p>
@@ -535,7 +606,7 @@ export default function Page() {
           <p>
             On this page the practice app runs in memory and hands each link straight to the checker. No mail is sent
             or received here. A black hole is a use the app should allow. A red hole is a second login that worked.
-            The addresses on the tickets and slips are made up. An address you type at the enquiry window is sent to
+            The addresses printed on the links are made up. An address you type in test 3 is sent to
             the practice app once and is not kept.
           </p>
         </details>
@@ -548,7 +619,7 @@ export default function Page() {
           </p>
           <p>
             The email reset path against your own real app needs an Agentboxd inbox and its wait call. It is not wired
-            yet, so this page says not connected.
+            yet, so this page says not connected and has no box to paste a URL into.
           </p>
           {status && (
             <ul className="status">
@@ -563,13 +634,13 @@ export default function Page() {
           <summary>Sources</summary>
           <ul className="sources">
             <li>
-              The rule on each cabinet, in its own words:{" "}
+              The rules on cabinets 1 and 3, in their own words (the rule on cabinet 2 is ours):{" "}
               <a href={OWASP} target="_blank" rel="noopener noreferrer">
                 OWASP Forgot Password Cheat Sheet
               </a>
             </li>
             <li>
-              Ticket shape, 57.2 by 31, each one numbered:{" "}
+              Card shape, 57.2 by 31, each one numbered:{" "}
               <a href="https://en.wikipedia.org/wiki/Edmondson_railway_ticket" target="_blank" rel="noopener noreferrer">
                 Edmondson railway ticket, Wikipedia
               </a>
@@ -596,7 +667,7 @@ export default function Page() {
                 US patent 736,116, Conductor&apos;s punch, 1903
               </a>
             </li>
-            <li>The gate, tickets and sounds are drawn and made for this page. Type: Overpass and Overpass Mono.</li>
+            <li>The gate, cards and sounds are drawn and made for this page. Type: Overpass and Overpass Mono.</li>
           </ul>
         </details>
       </section>

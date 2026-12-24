@@ -30,8 +30,8 @@ export interface RunResult {
   log: LogLine[];
 }
 
-const KNOWN = "proven.user@homingbox.net";
-const UNKNOWN = "no.such.user@homingbox.net";
+const KNOWN = "proven.user@example.com";
+const UNKNOWN = "no.such.user@example.com";
 
 export function runCore(flaws: Flaws): RunResult {
   const log: LogLine[] = [];

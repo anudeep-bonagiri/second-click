@@ -7,8 +7,9 @@ import { Bin } from "./Bin";
 import { prefersStill, sleep, type Sound } from "./sound";
 
 export interface GateHandle {
-  // Push the ticket through once, the same way a tap does.
-  feed(): Promise<void>;
+  // Push the link through once, the same way a tap does. Quick skips the
+  // motion and shows the answer as soon as it is back.
+  feed(quick?: boolean): Promise<void>;
 }
 
 export interface PassResult {
@@ -20,7 +21,9 @@ export interface PassResult {
 interface Props {
   n: number;
   sign: string;
-  rule: { text: string; href: string };
+  rule: Rule;
+  // The last request this lane sent and the status that came back.
+  wire: string;
   lever: { label: string; on: boolean; disabled: boolean; onChange(on: boolean): void };
   face: TicketFace;
   behind?: TicketFace;
@@ -35,17 +38,19 @@ interface Props {
   children?: ReactNode;
 }
 
+export type Rule = { head: string; text: string; href?: string };
+
 type Pos = { x: number; y: number; r: number };
 type Geo = { tw: number; th: number; slotX: number; slotY: number; portX: number; portY: number; portCY: number; home: Pos; capY: number };
 
 const linear = (k: number) => k;
 const inOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const outBack = (k: number) => 1 + 2.4 * Math.pow(k - 1, 3) + 1.4 * Math.pow(k - 1, 2);
-const STUB_W = 118;
+const STUB_W = 100;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
-  const { n, sign, rule, lever, face, behind, issueId, lines, chads, label, sound, children } = props;
+  const { n, sign, rule, wire, lever, face, behind, issueId, lines, chads, label, sound, children } = props;
   const live = useRef(props);
   live.current = props;
 
@@ -96,7 +101,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     const c = cab.getBoundingClientRect();
     // Lane 2 holds two links side by side: the old one to push and the newer one's stub.
     const stub = live.current.behind ? STUB_W + 8 : 0;
-    const tw = Math.min(250, Math.round(stub ? L.width - 16 - stub : L.width * 0.64));
+    const tw = Math.min(270, Math.round(stub ? L.width - 16 - stub : L.width * 0.69));
     const homeX = stub ? (L.width - tw - stub) / 2 + tw / 2 : L.width / 2;
     const th = (tw * TICKET_H) / TICKET_W;
     const slotX = s.left + s.width / 2 - L.left;
@@ -124,7 +129,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     apply();
   };
 
-  const tween = (to: Pos, ms: number, ease: (k: number) => number) =>
+  const move2 = (to: Pos, ms: number, ease: (k: number) => number) =>
     new Promise<void>((done) => {
       cancelAnimationFrame(raf.current);
       const from = { ...pos.current };
@@ -149,6 +154,8 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
       };
       raf.current = requestAnimationFrame(step);
     });
+
+  const tween = move2;
 
   useLayoutEffect(() => {
     measure();
@@ -185,17 +192,18 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issueId]);
 
-  async function feed(fromHand: boolean) {
+  async function feed(fromHand: boolean, quick = false) {
     const g = geo.current;
     if (!g || live.current.usesLeft <= 0 || !live.current.issueId) {
-      if (g) await tween(g.home, 260, outBack);
+      if (g) await move2(g.home, quick ? 0 : 260, outBack);
       phase.current = "hand";
       return;
     }
     phase.current = "busy";
     if (shutTimer.current) clearTimeout(shutTimer.current);
     setGate("shut");
-    const still = prefersStill();
+    const still = quick || prefersStill();
+    const tween = (to: Pos, ms: number, ease: (k: number) => number) => move2(to, quick ? 0 : ms, ease);
     if (fromHand) await tween({ x: g.slotX, y: g.capY, r: -90 }, 280, inOut);
     // The belt takes it. It stops under the glass port and waits there for the real answer.
     const depth = g.slotY - g.portCY + ((TICKET_W - HOLES[live.current.nextHole].x) / TICKET_W) * g.tw;
@@ -244,9 +252,9 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
   }
 
   useImperativeHandle(ref, () => ({
-    feed: async () => {
-      if (phase.current !== "hand") return;
-      await feed(true);
+    feed: async (quick) => {
+      if (phase.current !== "hand" && !quick) return;
+      await feed(true, quick);
     },
   }));
 
@@ -333,7 +341,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
   }
 
   const spent = props.usesLeft <= 0;
-  const shown = lines.slice(-6);
+  const shown = lines.slice(-4);
 
   return (
     <section ref={laneRef} className={`lane gate lane-${n}`} aria-label={`Lane ${n}. ${label}`}>
@@ -346,10 +354,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
           <span className="num" aria-hidden="true">
             {n}
           </span>
-          <a className="rule" href={rule.href} target="_blank" rel="noopener noreferrer">
-            <span>OWASP rule</span>
-            {rule.text}
-          </a>
+          <RulePlate {...rule} />
           <Lever {...lever} />
         </div>
 
@@ -362,17 +367,23 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
         <div className="cab right" ref={cabRef}>
           <Bin chads={chads} chuteTop={chuteTop} resetKey={issueId} />
           <span className="bin-note" aria-hidden="true">
-            1 dot = 1 sign-in
+            sign-ins: {chads.length}
           </span>
-          <Display lines={shown} />
-          <div className={`port${belt ? " rolling" : ""}`} ref={portRef} aria-hidden="true">
-            <div className="tk copy" ref={copyRef} style={{ visibility: out ? "visible" : "hidden" }}>
-              <TicketArt {...face} />
+          <Display lines={shown} wire={wire} />
+          <div className="lid-row" aria-hidden="true">
+            <span className="part">punch</span>
+            <div className={`port${belt ? " rolling" : ""}`} ref={portRef}>
+              <div className="tk copy" ref={copyRef} style={{ visibility: out ? "visible" : "hidden" }}>
+                <TicketArt {...face} />
+              </div>
+              <i className="die" ref={dieRef} />
             </div>
-            <i className="die" ref={dieRef} />
           </div>
           <div className="slot" ref={slotRef} aria-hidden="true" />
-          <i className={`arrow${spent || !issueId ? " off" : ""}`} aria-hidden="true" />
+          <div className="lid-row" aria-hidden="true">
+            <span className="part">slot</span>
+            <i className={`arrow${spent || !issueId ? " off" : ""}`} />
+          </div>
         </div>
       </div>
 
@@ -426,16 +437,32 @@ export function Lever({ label, on, disabled, onChange }: Props["lever"]) {
     >
       <span className="lever-label">{label}</span>
       <span className="lever-track" aria-hidden="true">
-        <i />
+        <i>{on ? "ON" : "OFF"}</i>
       </span>
-      <span className="lever-note">{on ? "On = hole fixed" : "Off = app has the hole"}</span>
+      <span className="lever-note">{on ? "hole fixed" : "app has the hole"}</span>
     </button>
   );
 }
 
 // The gate's display: the last lines the practice app's log gave this lane.
 // The newest one is typed out.
-export function Display({ lines }: { lines: string[] }) {
+export function RulePlate({ head, text, href }: Rule) {
+  const inner = (
+    <>
+      <span>{head}</span>
+      {text}
+    </>
+  );
+  return href ? (
+    <a className="rule" href={href} target="_blank" rel="noopener noreferrer">
+      {inner}
+    </a>
+  ) : (
+    <p className="rule">{inner}</p>
+  );
+}
+
+export function Display({ lines, wire }: { lines: string[]; wire: string }) {
   const last = lines[lines.length - 1] ?? "";
   const [shown, setShown] = useState(last.length);
   useEffect(() => {
@@ -454,14 +481,21 @@ export function Display({ lines }: { lines: string[] }) {
   }, [last, lines.length]);
   return (
     <div className="display" aria-hidden="true">
+      <p className="wire">{wire}</p>
       <div>
         {lines.slice(0, -1).map((l, i) => (
           <p key={i} className={/^PROVEN/.test(l) ? "hit" : undefined}>
-            {l}
+            {brief(l)}
           </p>
         ))}
-        <p className={/^PROVEN/.test(last) ? "now hit" : "now"}>{last.slice(0, shown) || "\u00a0"}</p>
+        <p className={/^PROVEN/.test(last) ? "now hit" : "now"}>{brief(last).slice(0, shown) || "\u00a0"}</p>
       </div>
     </div>
   );
+}
+
+// The display is narrow: a verdict line keeps its verdict and drops the long reason, which is in the report.
+function brief(line: string): string {
+  if (line.startsWith("DROPPED")) return "DROPPED, left out of the report";
+  return line;
 }

@@ -31,12 +31,13 @@ export interface TicketFace {
 const INK = "#14130F";
 const CARD = "#FBF8EE";
 const RED = "#D7191F";
+const GREY = "#D4D1C6";
 
 export function TicketArt(f: TicketFace) {
   const holes = f.uses.filter((u) => u.loggedIn);
   return (
     <svg viewBox={`0 0 ${TICKET_W} ${TICKET_H}`} aria-hidden="true" focusable="false">
-      <rect x="2" y="2" width={TICKET_W - 4} height={TICKET_H - 4} fill={CARD} stroke={INK} strokeWidth="4" />
+      <rect x="2" y="2" width={TICKET_W - 4} height={TICKET_H - 4} fill={f.voided ? GREY : CARD} stroke={INK} strokeWidth="4" />
       <line x1="372" y1="14" x2="372" y2="150" stroke={INK} strokeWidth="2" strokeDasharray="3 7" />
       <text x="24" y="54" className="t-disp" fontSize="44" fill={INK}>
         {f.title}
@@ -50,8 +51,11 @@ export function TicketArt(f: TicketFace) {
       <text x="468" y="146" className="t-mono t-b" fontSize="26" fill={INK} textAnchor="middle">
         {f.conditions}
       </text>
-      <text x="24" y="178" className="t-mono" fontSize="25" fill={INK}>
-        made up: {f.email ?? ""}
+      <text x="24" y="178" className="t-disp" fontSize="24" fill={INK}>
+        PRACTICE RUN
+      </text>
+      <text x="200" y="178" className="t-mono" fontSize="24" fill={INK}>
+        {f.email ?? ""}
       </text>
 
       {Array.from({ length: f.spots }, (_, i) => {
@@ -69,11 +73,16 @@ export function TicketArt(f: TicketFace) {
       })}
 
       <line x1="14" y1="192" x2={TICKET_W - 14} y2="192" stroke={INK} strokeWidth="2" />
-      {f.uses.map((u, i) => (
-        <text key={i} x="24" y={224 + i * 31} className="t-mono t-b" fontSize="26" fill={INK}>
-          {i + 1} reset {u.status} {u.loggedIn ? "signed in" : "refused"}
+      {f.uses.length === 1 && (
+        <text x="24" y="224" className="t-mono t-b" fontSize="26" fill={INK}>
+          push 1: reset {f.uses[0].status} {f.uses[0].loggedIn ? "signed in" : "refused"}
         </text>
-      ))}
+      )}
+      {f.uses.length === 2 && (
+        <text x="24" y="222" className="t-mono t-b" fontSize="24" fill={INK}>
+          {f.uses.map((u, i) => `${i + 1}: ${u.status} ${u.loggedIn ? "signed in" : "refused"}`).join("  ")}
+        </text>
+      )}
       {f.uses.length === 0 && (
         <text x="24" y="224" className="t-mono" fontSize="26" fill={INK}>
           not used yet
@@ -92,20 +101,23 @@ export function TicketArt(f: TicketFace) {
 
       {f.proven && (
         <g>
-          <rect x="14" y="264" width={TICKET_W - 28} height="36" fill={RED} />
-          <text x="24" y="292" className="t-disp" fontSize="32" fill="#fff">
+          <rect x="14" y="234" width={TICKET_W - 28} height="64" fill={RED} />
+          <text x="24" y="262" className="t-disp" fontSize="28" fill="#fff">
             PROVEN
           </text>
-          <text x="166" y="291" className="t-mono t-b" fontSize="26" fill="#fff">
-            needs {f.needs}
+          <text x="24" y="291" className="t-disp" fontSize="28" fill="#fff">
+            ATTACKER NEEDS: {(f.needs ?? "").toUpperCase()}
           </text>
         </g>
       )}
       {f.voided && (
-        <g transform="rotate(-7 462 228)">
-          <rect x="386" y="200" width="152" height="60" fill={CARD} stroke={INK} strokeWidth="5" />
-          <text x="462" y="247" className="t-disp" fontSize="48" fill={INK} textAnchor="middle">
+        <g>
+          <rect x="14" y="246" width={TICKET_W - 28} height="50" fill={INK} />
+          <text x="22" y="282" className="t-disp" fontSize="32" fill={CARD}>
             VOID
+          </text>
+          <text x="112" y="280" className="t-disp" fontSize="24" fill={CARD}>
+            DROPPED: LEFT OUT OF THE REPORT
           </text>
         </g>
       )}

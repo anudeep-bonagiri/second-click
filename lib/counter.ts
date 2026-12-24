@@ -19,8 +19,8 @@ import {
 import { PracticeApp, type Flaws } from "./practiceApp";
 import type { LogLine } from "./runCore";
 
-export const KNOWN = "proven.user@homingbox.net";
-export const UNKNOWN = "no.such.user@homingbox.net";
+export const KNOWN = "proven.user@example.com";
+export const UNKNOWN = "no.such.user@example.com";
 
 export type TicketId = "reuse" | "old" | "newer";
 

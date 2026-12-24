@@ -8,10 +8,14 @@
   --red: #d7191f;
   --disp: "Overpass Variable", "Overpass", system-ui, sans-serif;
   --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
+  /* the field behind the gates, and the colour of lines drawn on it */
+  --field: var(--wall);
+  --line: var(--ink);
+  --fs: 12px;
   --hand: 156px;
-  --iss: 90px;
-  --cab: clamp(300px, calc(100svh - 486px), 400px);
-  color-scheme: light;
+  --iss: 84px;
+  --cab: clamp(290px, calc(100svh - var(--board, 230px) - var(--hand) - var(--iss) - 52px), 420px);
+  color-scheme: light dark;
 }
 
 * {
@@ -25,7 +29,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--wall);
+  background: var(--field);
   color: var(--ink);
   font-family: var(--disp);
   -webkit-font-smoothing: antialiased;
@@ -55,25 +59,47 @@ button {
 /* ---------- the scene ---------- */
 
 .scene {
-  min-height: max(100svh, 700px);
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
-  background: var(--wall);
+  background: var(--field);
   overflow: hidden;
 }
 
 .board {
   background: var(--ink);
   color: var(--card);
-  padding: 14px 16px 10px;
+  padding: 10px 14px 8px;
   position: relative;
   z-index: 5;
+}
+
+/* the name plate: what this is, before the instruction */
+.brand {
+  margin: 0 0 8px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+  line-height: 1.25;
+  font-weight: 500;
+}
+
+.brand b {
+  flex: none;
+  background: var(--wall);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 5px 8px 3px;
 }
 
 .board h1 {
   margin: 0;
   font-weight: 800;
-  font-size: clamp(22px, 7.1vw, 31px);
+  font-size: clamp(21px, 6.6vw, 28px);
   line-height: 1.04;
   letter-spacing: -0.01em;
 }
@@ -84,8 +110,8 @@ button {
 }
 
 .hook {
-  margin: 7px 0 0;
-  font-size: 13.5px;
+  margin: 6px 0 0;
+  font-size: 13px;
   line-height: 1.3;
   font-weight: 500;
 }
@@ -95,7 +121,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .counts {
@@ -106,6 +132,16 @@ button {
   font-size: 14px;
   white-space: nowrap;
   align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.counts small {
+  flex: 0 0 100%;
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 .counts b {
@@ -153,7 +189,7 @@ button {
   align-items: center;
   gap: 6px;
   padding: 0 6px;
-  border: 3px solid var(--ink);
+  border: 3px solid var(--line);
   border-top: 0;
   background: var(--ink);
   color: var(--card);
@@ -181,6 +217,10 @@ button {
 .lanes-nav button[aria-current] b {
   background: var(--ink);
   color: var(--card);
+}
+
+.lanes-nav button[aria-current] {
+  border-color: var(--card);
 }
 
 .lanes-nav .ready {
@@ -230,7 +270,7 @@ button {
   position: relative;
   flex: 0 0 100%;
   scroll-snap-align: start;
-  min-height: calc(var(--cab) + var(--hand) + var(--iss) + 46px);
+  min-height: calc(var(--cab) + var(--hand) + var(--iss) + 52px);
   overflow: hidden;
 }
 
@@ -244,22 +284,24 @@ button {
   margin: 0;
   background: var(--ink);
   color: var(--card);
+  border: 2px solid var(--line);
   padding: 5px 12px 4px;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
+  z-index: 3;
 }
 
 .hang::before,
 .hang::after {
   content: "";
   position: absolute;
-  top: -12px;
+  top: -14px;
   width: 3px;
   height: 12px;
-  background: var(--ink);
+  background: var(--line);
 }
 
 .hang::before {
@@ -296,13 +338,15 @@ button {
   right: 0;
   bottom: calc(var(--hand) + var(--iss) - 3px);
   height: 3px;
-  background: var(--ink);
+  background: var(--line);
 }
 
 .cab {
   background: var(--ink);
   color: var(--card);
-  padding: 8px;
+  border: 2px solid var(--line);
+  border-bottom: 0;
+  padding: 7px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -311,16 +355,16 @@ button {
 }
 
 .cab.left {
-  flex: 0 0 clamp(110px, 29%, 120px);
+  flex: 0 0 124px;
 }
 
 .cab.right {
-  flex: 0 0 clamp(180px, 48%, 200px);
+  flex: 0 0 clamp(170px, 47%, 200px);
 }
 
 .num {
   font-weight: 800;
-  font-size: 46px;
+  font-size: 40px;
   line-height: 0.86;
   padding-top: 4px;
 }
@@ -328,18 +372,20 @@ button {
 .rule {
   display: block;
   border: 1.5px solid var(--card);
-  padding: 5px 5px 4px;
+  padding: 4px 4px 3px;
+  overflow-wrap: anywhere;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.3;
   color: var(--card);
   text-decoration: none;
+  margin: 0;
 }
 
 .rule span {
   display: block;
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs);
   letter-spacing: 0;
   text-transform: uppercase;
   text-decoration: underline;
@@ -349,19 +395,17 @@ button {
 
 .lever {
   margin-top: auto;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 6px;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   text-align: left;
   background: none;
   border: 1.5px solid var(--card);
   color: var(--card);
   padding: 6px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.2;
-  min-height: 66px;
 }
 
 .lever[aria-disabled="true"] {
@@ -374,31 +418,36 @@ button {
   letter-spacing: 0;
 }
 
+/* a switch a thumb can hit: 44 high, full width, its state printed on the knob */
 .lever-track {
-  width: 24px;
-  height: 50px;
-  border: 1.5px solid var(--card);
+  display: block;
+  width: 100%;
+  height: 44px;
+  border: 2px solid var(--card);
   position: relative;
 }
 
 .lever-track i {
   position: absolute;
   left: 2px;
+  top: 2px;
   bottom: 2px;
-  width: 17px;
-  height: 17px;
+  width: calc(50% - 2px);
+  display: grid;
+  place-items: center;
   background: var(--card);
+  color: var(--ink);
+  font-family: var(--disp);
+  font-style: normal;
+  font-weight: 800;
+  font-size: 15px;
   transition: transform 180ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 
-/* down is off. Up and yellow is on. */
+/* left is off. Right and yellow is on. */
 .lever[aria-checked="true"] .lever-track i {
-  transform: translateY(-26px);
+  transform: translateX(100%);
   background: var(--wall);
-}
-
-.lever-note {
-  grid-column: 1 / -1;
 }
 
 /* between the cabinets: two flaps, and whatever is beyond them */
@@ -447,6 +496,7 @@ button {
   font-weight: 700;
   line-height: 1.2;
   text-transform: uppercase;
+  color: var(--line);
 }
 
 .passage.beyond .gate-word {
@@ -495,31 +545,87 @@ button {
 .cab.right > .bin-note {
   position: absolute;
   left: 14px;
-  bottom: 39px;
+  bottom: 38px;
   background: var(--wall);
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   font-weight: 700;
+  text-transform: uppercase;
   pointer-events: none;
+}
+
+/* each part of the machine carries its name */
+.part {
+  position: absolute;
+  left: 9px;
+  font-family: var(--disp);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.lid-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-right: 24px;
+  flex: none;
+}
+
+.lid-row .part {
+  left: -3px;
+  letter-spacing: 0;
+}
+
+/* room at the foot of the lid for the chad bin */
+.gate .cab.right {
+  padding-bottom: 66px;
+}
+
+.plate-wide {
+  display: none;
 }
 
 .display {
   border: 1.5px solid var(--card);
   background: var(--ink);
-  height: max(50px, calc(var(--cab) - 252px));
+  flex: 1 1 0;
+  min-height: 62px;
+  max-height: 230px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 3px 5px;
+}
+
+/* the log: newest line at the bottom, older ones run off the top */
+.display > div {
+  flex: 1 1 0;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 3px 5px;
+}
+
+/* the request that left the page and the status that came back */
+.display p.wire {
+  color: var(--wall);
+  font-weight: 700;
+  border-bottom: 1.5px solid #55534a;
+  padding-bottom: 2px;
+  margin-bottom: 2px;
   flex: none;
 }
 
 .display p {
   margin: 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.25;
   color: #cfccc0;
 }
@@ -537,11 +643,10 @@ button {
 }
 
 .port {
-  width: 78px;
-  height: 78px;
+  width: 54px;
+  height: 54px;
   flex: none;
-  align-self: center;
-  margin-right: 24px;
+  position: relative;
   border: 4px solid var(--card);
   border-radius: 50%;
   overflow: hidden;
@@ -582,8 +687,6 @@ button {
 }
 
 .arrow {
-  align-self: center;
-  margin-right: 24px;
   width: 0;
   height: 0;
   border: 11px solid transparent;
@@ -659,7 +762,7 @@ button {
   position: absolute;
   left: var(--bx, 60%);
   bottom: calc(var(--iss) + 2px);
-  width: 118px;
+  width: 100px;
   height: var(--th, 130px);
   display: flex;
   flex-direction: column;
@@ -721,7 +824,17 @@ button {
   flex: 0 0 100%;
   font-family: var(--mono);
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 1.25;
+}
+
+.plate b {
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 4px;
+}
+
+.plate-more {
+  display: none;
 }
 
 .report {
@@ -729,14 +842,14 @@ button {
   font-weight: 800;
   font-size: 13px;
   text-underline-offset: 3px;
-  min-height: 42px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   padding: 0 4px;
 }
 
 .fresh {
-  height: 42px;
+  height: 40px;
   padding: 0 12px;
   border: 1.5px solid var(--card);
   background: none;
@@ -755,8 +868,13 @@ button {
 }
 
 .win .slot {
+  display: none;
   margin-right: 0;
   margin-top: auto;
+}
+
+.win .cab.right > * {
+  flex: none;
 }
 
 .glass {
@@ -766,7 +884,7 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  min-height: 84px;
+  min-height: 70px;
 }
 
 .glass-rest {
@@ -774,7 +892,7 @@ button {
   margin: 0;
   align-self: center;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.35;
 }
 
@@ -782,16 +900,16 @@ button {
   margin: 0;
   background: var(--card);
   color: var(--ink);
-  padding: 5px 6px;
+  padding: 4px 5px;
   font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: var(--fs);
+  line-height: 1.25;
 }
 
 .answer-head {
   display: block;
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs);
   letter-spacing: 0;
   text-transform: uppercase;
 }
@@ -806,7 +924,7 @@ button {
 .verdict {
   margin: 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.3;
   padding: 3px 6px;
   border: 1.5px solid var(--card);
@@ -828,7 +946,7 @@ button {
 .own label {
   display: block;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
@@ -869,9 +987,9 @@ button {
 }
 
 .own p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.25;
 }
 
@@ -942,6 +1060,24 @@ button {
 .slip .addr {
   font-weight: 700;
   font-size: 12px;
+}
+
+.slip i {
+  font-style: normal;
+}
+
+.slip .mouse {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .slip .mouse {
+    display: inline;
+  }
+
+  .slip .touch {
+    display: none;
+  }
 }
 
 /* ---------- below the floor: the report ---------- */
@@ -1128,13 +1264,10 @@ button {
 
 @media (min-width: 900px) {
   :root {
+    --fs: 14px;
     --hand: 160px;
-    --iss: 52px;
-    --cab: clamp(300px, 44svh, 380px);
-  }
-
-  .scene {
-    min-height: max(100svh, 700px);
+    --iss: 56px;
+    --cab: clamp(300px, calc(100svh - var(--board, 130px) - var(--hand) - var(--iss) - 52px), 520px);
   }
 
   .board {
@@ -1142,11 +1275,20 @@ button {
     align-items: center;
     justify-content: space-between;
     gap: 32px;
-    padding: 16px 28px 14px;
+    padding: 14px 28px 12px;
+  }
+
+  .brand {
+    font-size: 15px;
+    margin-bottom: 6px;
+  }
+
+  .brand b {
+    font-size: 17px;
   }
 
   .board h1 {
-    font-size: clamp(34px, 3.4vw, 46px);
+    font-size: clamp(32px, 3.3vw, 44px);
   }
 
   .board h1 span {
@@ -1167,7 +1309,7 @@ button {
   .counts {
     gap: 0 20px;
     font-size: 15px;
-    flex-wrap: nowrap;
+    max-width: 330px;
   }
 
   .counts b {
@@ -1175,12 +1317,59 @@ button {
     margin-right: 4px;
   }
 
+  .counts small {
+    font-size: 14px;
+  }
+
   .lanes-nav {
     display: none;
   }
 
+  .win .slot {
+    display: block;
+  }
+
+  /* each lane's sign sits on top of its own panel */
   .hang {
     display: block;
+  }
+
+  .gateline {
+    width: min(100% - 12px, 440px);
+  }
+
+  .cab.left {
+    flex-basis: 136px;
+  }
+
+  .cab.right {
+    flex-basis: 214px;
+  }
+
+  .port {
+    width: 74px;
+    height: 74px;
+  }
+
+  .passage {
+    min-width: 60px;
+  }
+
+  .part,
+  .gate-word,
+  .slip,
+  .stub,
+  .slip .addr {
+    font-size: 14px;
+  }
+
+  .slip {
+    width: 150px;
+    height: 150px;
+  }
+
+  .stub {
+    height: 150px;
   }
 
   /* one bar along the floor: the plate once at the left, the buttons once at the right */
@@ -1189,18 +1378,38 @@ button {
     padding: 0 10px;
   }
 
-  .lane-1 .issuer > :not(.plate),
+  .lane-1 .issuer > *,
   .lane-2 .issuer > *,
   .lane-3 .issuer > .plate {
     display: none;
   }
 
-  .lane-3 .issuer {
-    justify-content: flex-end;
+  .plate-wide {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    left: 12px;
+    bottom: 0;
+    height: var(--iss);
+    width: min(78vw, 1040px);
+    z-index: 6;
+    color: var(--card);
   }
 
-  .yard {
-    display: flex;
+  .plate-wide .plate {
+    font-size: 14px;
+  }
+
+  .stub {
+    width: 118px;
+  }
+
+  .plate-more {
+    display: inline;
+  }
+
+  .lane-3 .issuer {
+    justify-content: flex-end;
   }
 
   .lanes {
@@ -1212,16 +1421,27 @@ button {
     min-width: 0;
   }
 
-  .display {
-    height: 92px;
+}
+
+/* dark: the field goes near black. Yellow stays for the lines, the bin and the name plate. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --field: #1c1b16;
+    --line: var(--wall);
   }
 
-  .counts {
-    font-size: 15px;
+  .board {
+    border-bottom: 2px solid var(--wall);
   }
 
-  .plate {
-    font-size: 12px;
+  .issuer {
+    border-top-color: var(--wall);
+  }
+
+  .lanes-nav button:focus-visible,
+  .tk.main:focus-visible,
+  .slips:focus-visible {
+    outline-color: var(--wall);
   }
 }
 

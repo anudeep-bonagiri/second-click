@@ -3,15 +3,16 @@
 import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import type { Enquiry as EnquiryRecord } from "../../lib/counter";
 import type { Finding } from "../../lib/findings";
-import { Display, Lever } from "./Gate";
+import { Display, Lever, RulePlate, type Rule } from "./Gate";
 import { prefersStill, sleep } from "./sound";
 
 export interface EnquiryHandle {
-  push(): Promise<void>;
+  push(quick?: boolean): Promise<void>;
 }
 
 interface Props {
-  rule: { text: string; href: string };
+  rule: Rule;
+  wire: string;
   lever: { label: string; on: boolean; disabled: boolean; onChange(on: boolean): void };
   issueId: string | null;
   known: string;
@@ -28,18 +29,18 @@ interface Props {
 // one for an address with an account and one without, and the words that
 // differ in the two answers are underlined.
 export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, ref) {
-  const { rule, lever, issueId, known, unknown, enquiry: e, finding, lines, onAsk, onProbe, children } = props;
+  const { rule, wire, lever, issueId, known, unknown, enquiry: e, finding, lines, onAsk, onProbe, children } = props;
   const [going, setGoing] = useState(false);
   const [own, setOwn] = useState("");
   const [reply, setReply] = useState<{ email: string; status: number; bodyText: string } | null>(null);
   const [ownNote, setOwnNote] = useState<string | null>(null);
   const busy = useRef(false);
 
-  async function push() {
+  async function push(quick = false) {
     if (busy.current || e || !issueId) return;
     busy.current = true;
     setGoing(true);
-    await sleep(prefersStill() ? 0 : 300);
+    await sleep(quick || prefersStill() ? 0 : 300);
     await onAsk();
     setGoing(false);
     busy.current = false;
@@ -64,9 +65,9 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
   const proven = finding?.verdict === "proven";
 
   return (
-    <section className="lane win lane-3" aria-label="Lane 3. Enquiry window: does the forgot page reveal which emails have accounts">
+    <section className="lane win lane-3" aria-label="Lane 3. Does the forgot page reveal which emails have accounts">
       <p className="hang">
-        <b>3</b> Enquiries
+        <b>3</b> Which emails exist
       </p>
 
       <div className="gateline">
@@ -74,15 +75,12 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
           <span className="num" aria-hidden="true">
             3
           </span>
-          <a className="rule" href={rule.href} target="_blank" rel="noopener noreferrer">
-            <span>OWASP rule</span>
-            {rule.text}
-          </a>
+          <RulePlate {...rule} />
           <Lever {...lever} />
         </div>
 
         <div className="cab right booth">
-          {lines.length > 0 && <Display lines={lines.slice(-6)} />}
+          <Display lines={lines.slice(-1)} wire={wire} />
           <div className="glass">
             {e ? (
               <>
@@ -90,7 +88,7 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
                 <Answer head="No account" status={e.unknown.status} body={e.unknown.bodyText} marked={unknownOnly} statusDiffers={statusDiffers} />
               </>
             ) : (
-              <p className="glass-rest">No enquiry yet. Push the two slips under the glass.</p>
+              <p className="glass-rest">Nothing asked yet. Push the two emails under the glass.</p>
             )}
           </div>
           {finding && (
@@ -101,26 +99,26 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
                 </>
               ) : (
                 <>
-                  <b>{finding.verdict === "dropped" ? "DROPPED" : "NOT TESTED"}</b> Both get the same answer
+                  <b>{finding.verdict === "dropped" ? "DROPPED" : "NOT TESTED"}</b> Both get the same answer. Left out of the report
                 </>
               )}
             </p>
           )}
           <form className="own" onSubmit={submit}>
-            <label htmlFor="own-address">Any address, on its own slip</label>
+            <label htmlFor="own-address">Ask about any email</label>
             <div>
               <input
                 id="own-address"
                 type="email"
                 inputMode="email"
                 autoComplete="off"
-                placeholder="you@made-up.example"
+                placeholder="anyone@example.com"
                 value={own}
                 maxLength={120}
                 onChange={(ev) => setOwn(ev.target.value)}
               />
               <button type="submit" disabled={!issueId}>
-                Push
+                Ask
               </button>
             </div>
             <p role="status">
@@ -135,12 +133,12 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
         <button
           type="button"
           className={`slips${going ? " going" : ""}`}
-          onClick={push}
+          onClick={() => push()}
           aria-disabled={!!e || !issueId}
           aria-label={
             e
               ? `Forgot page answers. With an account: ${e.known.status}, ${e.known.bodyText} Without: ${e.unknown.status}, ${e.unknown.bodyText}`
-              : "Two enquiry slips, one for a test address with an account and one without. Press to push both under the glass."
+              : "Two emails, one test address with an account and one without. Press to ask the forgot page about both."
           }
         >
           <Slip head="Has an account" email={known} status={e?.known.status ?? null} differs={statusDiffers} />
@@ -157,14 +155,14 @@ function Slip({ head, email, status, differs }: { head: string; email: string; s
   const [name, host] = email.split("@");
   return (
     <span className="slip">
-      <b>ENQUIRY</b>
+      <b>EMAIL</b>
       <span>{head}</span>
       <span className="addr">
         {name}
         <wbr />@{host}
       </span>
       <span>made up</span>
-      <span className="came">{status === null ? "tap to ask" : <>answer <b className={differs ? "tell" : undefined}>{status}</b></>}</span>
+      <span className="came">{status === null ? <><i className="touch">tap</i><i className="mouse">click</i> to ask</> : <>answer <b className={differs ? "tell" : undefined}>{status}</b></>}</span>
     </span>
   );
 }

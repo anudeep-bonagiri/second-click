@@ -6,12 +6,12 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Second Click",
-  description: "Push the same reset link through twice. If the gate opens the second time, that is a proven hole.",
+  description: "Second Click tests a password reset flow for three known holes. Push the same reset link through twice: if the gate opens the second time, that is a proven hole.",
 };
 
 export const viewport: Viewport = {
   themeColor: "#14130F",
-  colorScheme: "light",
+  colorScheme: "light dark",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
