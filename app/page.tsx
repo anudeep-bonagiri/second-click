@@ -361,12 +361,7 @@ export default function Page() {
   const dropped = t?.dropped ?? 0;
   const plateText = (
     <p className="plate">
-      <b>Practice app.</b> No mail is sent: the Agentboxd
-      inbox is not connected.
-      <span className="plate-more">
-        {" "}
-        On your own app the links would come by real reset mail. That part is not built yet.
-      </span>
+      Demo app. No real email is sent.
     </p>
   );
   const plate = (
@@ -390,17 +385,17 @@ export default function Page() {
           <div className="board-words">
             <p className="brand">
               <b>Second Click</b>
-              <span>Tests password reset links for three known security holes.</span>
+              <span>Tests password reset links for security holes.</span>
             </p>
             <h1>
               <span>Push the same reset link</span> <span>through twice.</span>
             </h1>
             <p className="hook">
-              If the gate opens a second time, the link still works and that is a hole.{" "}
+              If it opens twice, that is a hole.{" "}
               {opening === "run"
-                ? "The page is making the first push."
+                ? ""
                 : opening === "done" && reuseP.length === 1
-                  ? "Drag the ticket in, or press it, to try again."
+                  ? "Press the ticket to try again."
                   : opening === "done"
                     ? ""
                     : ""}
@@ -417,7 +412,6 @@ export default function Page() {
               <span>
                 <b>{dropped}</b> dropped
               </span>
-              <small>dropped means the app refused it</small>
             </p>
             <div className="board-tools">
               <button type="button" className="speaker" role="switch" aria-checked={soundOn} onClick={toggleSound} aria-label="Sound">

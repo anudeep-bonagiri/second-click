@@ -52,7 +52,7 @@ export function TicketArt(f: TicketFace) {
         {f.conditions}
       </text>
       <text x="24" y="178" className="t-disp" fontSize="24" fill={INK}>
-        PRACTICE RUN
+        TO
       </text>
       <text x="200" y="178" className="t-mono" fontSize="24" fill={INK}>
         {f.email ?? ""}
