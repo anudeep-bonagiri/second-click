@@ -19,7 +19,7 @@ interface Status {
   anthropic: { connected: boolean; label: string };
 }
 
-type Counter = Snapshot & { id: string };
+type Counter = Snapshot & { id: string; run: string };
 
 const CHECK_TITLES: Record<Finding["check"], string> = {
   "link-reuse": "Same reset link used again",
@@ -60,6 +60,8 @@ export default function Page() {
   const [lane, setLane] = useState(0);
 
   const snapRef = useRef<Counter | null>(null);
+  // The run as of the last answer, which can be ahead of the screen while a gate is still moving.
+  const runRef = useRef("");
   const busyRef = useRef(false);
   const flawsRef = useRef(flaws);
   const soundRef = useRef<Sound | null>(null);
@@ -94,6 +96,7 @@ export default function Page() {
       const r = await call({ action: "issue", flaws: f });
       if (r.status !== 200 || !r.data) throw new Error("no counter");
       setWire({});
+      runRef.current = r.data.run;
       keep(r.data as Counter);
       return r.data as Counter;
     } catch {
@@ -154,7 +157,7 @@ export default function Page() {
       setNotice(null);
       let r: { status: number; data: any };
       try {
-        r = await call({ action: "punch", id: s.id, ticket });
+        r = await call({ action: "punch", run: runRef.current, ticket });
       } catch {
         setNotice(SILENT);
         return null;
@@ -167,6 +170,7 @@ export default function Page() {
       sent(ticket === "reuse" ? "link-reuse" : "old-link-after-new", r.status);
       const punch = r.data?.punch as PunchRecord | null;
       if (r.status !== 200 || !punch) return null;
+      runRef.current = r.data.run;
       return { punch, commit: () => keep(r.data as Counter) };
     });
 
@@ -176,14 +180,17 @@ export default function Page() {
       if (!s || s.enquiry) return false;
       setNotice(null);
       try {
-        const r = await call({ action: "ask", id: s.id });
+        const r = await call({ action: "ask", run: runRef.current });
         if (r.status === 410) {
           await issue(flawsRef.current);
           setNotice(GONE);
           return false;
         }
         sent("account-existence", r.status);
-        if (r.status === 200) keep(r.data as Counter);
+        if (r.status === 200) {
+          runRef.current = r.data.run;
+          keep(r.data as Counter);
+        }
         return r.status === 200;
       } catch {
         setNotice(SILENT);
@@ -196,7 +203,7 @@ export default function Page() {
       const s = snapRef.current;
       if (!s) return null;
       try {
-        const r = await call({ action: "probe", id: s.id, email });
+        const r = await call({ action: "probe", run: runRef.current, email });
         if (r.status === 410) {
           await issue(flawsRef.current);
           setNotice(GONE);
@@ -204,6 +211,7 @@ export default function Page() {
         }
         sent("account-existence", r.status);
         if (r.status !== 200 || !r.data?.probe) return null;
+        runRef.current = r.data.run;
         const { probe: answer, ...rest } = r.data;
         keep(rest as Counter);
         return answer as { email: string; status: number; bodyText: string };

@@ -4,7 +4,7 @@
 // in-memory practice app. The verdicts come from the same proven rule in
 // findings.ts. No email provider is used on this path.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   judgeLinkReuse,
   judgeOldLink,
@@ -27,7 +27,7 @@ export type TicketId = "reuse" | "old" | "newer";
 export interface Ticket {
   id: TicketId;
   check: "link-reuse" | "old-link-after-new";
-  // First and last four characters of the real token. The rest stays here.
+  // First and last four characters of the real token.
   serial: string;
   email: string;
   issuedAt: string;
@@ -75,10 +75,12 @@ export class Counter {
   private found = new Map<Finding["check"], Finding>();
   private log: LogLine[] = [];
 
-  constructor(private flaws: Flaws) {
-    this.reuseApp = new PracticeApp(flaws);
-    this.oldApp = new PracticeApp(flaws);
-    this.askApp = new PracticeApp(flaws);
+  constructor(private flaws: Flaws, seed = randomBytes(12).toString("hex"), issuedAt = new Date().toISOString()) {
+    let n = 0;
+    const token = () => createHash("sha256").update(`${seed}:${n++}`).digest("hex").slice(0, 32);
+    this.reuseApp = new PracticeApp(flaws, token);
+    this.oldApp = new PracticeApp(flaws, token);
+    this.askApp = new PracticeApp(flaws, token);
     for (const app of [this.reuseApp, this.oldApp, this.askApp]) app.signup(KNOWN, "start-password");
     this.say("setup", "signed up a test account on the practice app");
 
@@ -86,7 +88,7 @@ export class Counter {
     const old = this.oldApp.forgot(KNOWN).token!;
     const newer = this.oldApp.forgot(KNOWN).token!;
     this.tokens = { reuse, old, newer };
-    const now = new Date().toISOString();
+    const now = issuedAt;
     this.tickets = [
       { id: "reuse", check: "link-reuse", serial: serialOf(reuse), email: KNOWN, issuedAt: now },
       { id: "old", check: "old-link-after-new", serial: serialOf(old), email: KNOWN, issuedAt: now },
@@ -193,27 +195,50 @@ export class Counter {
   }
 }
 
-// Counters live in this process's memory, a few hundred at most, each for half
-// an hour. A counter that is gone is reported as gone and the screen issues new
-// tickets; nothing is made up to fill the gap.
-const MAX = 300;
-const TTL_MS = 30 * 60 * 1000;
-const g = globalThis as unknown as { __secondClickCounters?: Map<string, { at: number; counter: Counter }> };
-const store = (g.__secondClickCounters ??= new Map());
+// The page is served by several short-lived servers that share no memory, so a
+// counter cannot wait in one of them for the next push. The visitor's page
+// carries the run instead: the seed its links came from, which faults were on,
+// and the steps taken. Each request sets the practice app up again, takes those
+// steps again and then the new one. Every answer is still what the practice app
+// returned. A run that cannot be read is reported as gone.
+export type Step = "reuse" | "old" | "ask" | "probe";
+const STEPS: Step[] = ["reuse", "old", "ask", "probe"];
+const MAX_STEPS = 60;
 
-export function openCounter(flaws: Flaws): { id: string; counter: Counter } {
-  const now = Date.now();
-  for (const [k, v] of store) if (now - v.at > TTL_MS) store.delete(k);
-  while (store.size >= MAX) store.delete(store.keys().next().value as string);
-  const id = randomBytes(12).toString("hex");
-  const counter = new Counter(flaws);
-  store.set(id, { at: now, counter });
-  return { id, counter };
+interface Run {
+  seed: string;
+  at: string;
+  flaws: [boolean, boolean, boolean];
+  steps: Step[];
 }
 
-export function findCounter(id: string): Counter | null {
-  const hit = store.get(id);
-  if (!hit) return null;
-  hit.at = Date.now();
-  return hit.counter;
+const pack = (r: Run) => Buffer.from(JSON.stringify(r)).toString("base64url");
+
+export function openCounter(flaws: Flaws): { id: string; run: string; counter: Counter } {
+  const seed = randomBytes(12).toString("hex");
+  const at = new Date().toISOString();
+  const run = pack({ seed, at, flaws: [flaws.allowLinkReuse, flaws.allowOldLinkAfterNew, flaws.discloseAccountExistence], steps: [] });
+  return { id: seed, run, counter: new Counter(flaws, seed, at) };
+}
+
+// The counter as it stood after the steps in the run. next() records one more.
+export function resumeCounter(run: string): { id: string; counter: Counter; next: (step: Step) => string } | null {
+  let r: Run;
+  try {
+    if (run.length > 4000) return null;
+    r = JSON.parse(Buffer.from(run, "base64url").toString("utf8"));
+    if (!/^[0-9a-f]{24}$/.test(r.seed) || Number.isNaN(Date.parse(r.at))) return null;
+    if (!Array.isArray(r.flaws) || r.flaws.length !== 3 || r.flaws.some((f) => typeof f !== "boolean")) return null;
+    if (!Array.isArray(r.steps) || r.steps.length > MAX_STEPS || r.steps.some((x) => !STEPS.includes(x))) return null;
+  } catch {
+    return null;
+  }
+  const [allowLinkReuse, allowOldLinkAfterNew, discloseAccountExistence] = r.flaws;
+  const counter = new Counter({ allowLinkReuse, allowOldLinkAfterNew, discloseAccountExistence }, r.seed, new Date(r.at).toISOString());
+  for (const x of r.steps) {
+    if (x === "ask") counter.ask();
+    else if (x === "probe") counter.probe(KNOWN);
+    else counter.punch(x);
+  }
+  return { id: r.seed, counter, next: (step) => pack({ ...r, steps: [...r.steps, step].slice(0, MAX_STEPS) }) };
 }

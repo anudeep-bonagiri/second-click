@@ -49,7 +49,8 @@ export class PracticeApp {
   private accounts = new Map<string, Account>();
   private links = new Map<string, ResetLink>();
 
-  constructor(private flaws: Flaws) {}
+  // newToken is passed in when a run has to give the same links again.
+  constructor(private flaws: Flaws, private newToken: () => string = () => randomBytes(16).toString("hex")) {}
 
   signup(email: string, password: string): { status: number } {
     if (this.accounts.has(email)) return { status: 409 };
@@ -70,7 +71,7 @@ export class PracticeApp {
     for (const link of this.links.values()) {
       if (link.email === email) link.supersededByNewer = true;
     }
-    const token = randomBytes(16).toString("hex");
+    const token = this.newToken();
     this.links.set(token, { token, email, used: false, supersededByNewer: false });
     const body = this.flaws.discloseAccountExistence
       ? "We sent a reset link to your email."

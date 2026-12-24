@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Counter, KNOWN, openCounter, findCounter } from "./counter";
+import { Counter, KNOWN, openCounter, resumeCounter } from "./counter";
 import { SECURE } from "./practiceApp";
 
 const ALL = { allowLinkReuse: true, allowOldLinkAfterNew: true, discloseAccountExistence: true };
@@ -33,10 +33,27 @@ describe("the practice counter, one step at a time", () => {
     expect(c.snapshot().tally).toMatchObject({ tried: 3, proven: 0, dropped: 3 });
   });
 
-  it("keeps a counter by id and reports a missing one", () => {
-    const { id, counter } = openCounter(SECURE);
-    expect(findCounter(id)).toBe(counter);
-    expect(findCounter("nope")).toBeNull();
+  it("carries on from the run the page holds, with no shared memory", () => {
+    const opened = openCounter(ALL);
+    const first = resumeCounter(opened.run)!;
+    expect(first.id).toBe(opened.id);
+    expect(first.counter.snapshot().tickets).toEqual(opened.counter.snapshot().tickets);
+    expect(first.counter.punch("reuse")).toMatchObject({ use: 1, loggedIn: true });
+    const second = resumeCounter(first.next("reuse"))!;
+    expect(second.counter.punch("reuse")).toMatchObject({ use: 2, loggedIn: true, wrong: true });
+    const third = resumeCounter(second.next("reuse"))!;
+    third.counter.punch("old");
+    const fourth = resumeCounter(third.next("old"))!;
+    fourth.counter.ask();
+    expect(fourth.counter.snapshot().tally).toMatchObject({ tried: 3, proven: 3, dropped: 0 });
+  });
+
+  it("reports a run it cannot read as gone", () => {
+    const pack = (x: unknown) => Buffer.from(JSON.stringify(x)).toString("base64url");
+    const good = { seed: "a".repeat(24), at: "2026-12-24T00:00:00.000Z", flaws: [true, true, true], steps: [] as string[] };
+    expect(resumeCounter(pack(good))).not.toBeNull();
+    for (const bad of ["nope", "", pack({}), pack({ ...good, seed: "x" }), pack({ ...good, steps: ["drop"] }), pack({ ...good, steps: Array(61).fill("ask") }), pack({ ...good, flaws: [1, 1, 1] })])
+      expect(resumeCounter(bad)).toBeNull();
   });
 
   it("answers a typed address without changing any verdict", () => {
