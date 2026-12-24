@@ -361,7 +361,7 @@ export default function Page() {
   const dropped = t?.dropped ?? 0;
   const plateText = (
     <p className="plate">
-      <b>Practice run.</b> The app under test is a practice app built into this page. No mail is sent: the Agentboxd
+      <b>Practice app.</b> No mail is sent: the Agentboxd
       inbox is not connected.
       <span className="plate-more">
         {" "}
@@ -390,20 +390,20 @@ export default function Page() {
           <div className="board-words">
             <p className="brand">
               <b>Second Click</b>
-              <span>Tests a password reset flow for three known holes. Reports only what it proved.</span>
+              <span>Tests password reset links for three known security holes.</span>
             </p>
             <h1>
               <span>Push the same reset link</span> <span>through twice.</span>
             </h1>
             <p className="hook">
-              If the gate opens the second time, that is a proven hole.{" "}
+              If the gate opens a second time, the link still works and that is a hole.{" "}
               {opening === "run"
                 ? "The page is making the first push."
                 : opening === "done" && reuseP.length === 1
-                  ? "The page made the first push. The second is yours."
+                  ? "Drag the ticket in, or press it, to try again."
                   : opening === "done"
-                    ? "The page made the first push. You made the second."
-                    : "Every push is yours."}
+                    ? ""
+                    : ""}
             </p>
           </div>
           <div className="board-side">
@@ -417,7 +417,7 @@ export default function Page() {
               <span>
                 <b>{dropped}</b> dropped
               </span>
-              <small>dropped = the app refused it, so it is left out of the report</small>
+              <small>dropped means the app refused it</small>
             </p>
             <div className="board-tools">
               <button type="button" className="speaker" role="switch" aria-checked={soundOn} onClick={toggleSound} aria-label="Sound">
