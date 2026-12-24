@@ -41,6 +41,7 @@ type Geo = { tw: number; th: number; slotX: number; slotY: number; portX: number
 const linear = (k: number) => k;
 const inOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const outBack = (k: number) => 1 + 2.4 * Math.pow(k - 1, 3) + 1.4 * Math.pow(k - 1, 2);
+const STUB_W = 118;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
@@ -93,7 +94,10 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     const s = slot.getBoundingClientRect();
     const p = port.getBoundingClientRect();
     const c = cab.getBoundingClientRect();
-    const tw = Math.min(250, Math.round(L.width * 0.64));
+    // Lane 2 holds two links side by side: the old one to push and the newer one's stub.
+    const stub = live.current.behind ? STUB_W + 8 : 0;
+    const tw = Math.min(250, Math.round(stub ? L.width - 16 - stub : L.width * 0.64));
+    const homeX = stub ? (L.width - tw - stub) / 2 + tw / 2 : L.width / 2;
     const th = (tw * TICKET_H) / TICKET_W;
     const slotX = s.left + s.width / 2 - L.left;
     const slotY = s.top + s.height / 2 - L.top;
@@ -105,11 +109,12 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
       portX: p.left + port.clientLeft - L.left,
       portY: p.top + port.clientTop - L.top,
       portCY: p.top + p.height / 2 - L.top,
-      home: { x: L.width / 2 + (live.current.behind ? 22 : 0), y: iss.getBoundingClientRect().top - L.top - th / 2 - 2, r: 0 },
+      home: { x: homeX, y: iss.getBoundingClientRect().top - L.top - th / 2 - 2, r: 0 },
       capY: slotY + tw / 2 - 4,
     };
     lane.style.setProperty("--tw", `${tw}px`);
     lane.style.setProperty("--th", `${th}px`);
+    lane.style.setProperty("--bx", `${homeX + tw / 2 + 8}px`);
     lane.style.setProperty("--clip", `${slotY}px`);
     lane.style.setProperty("--die", `${((HOLE_R * 2) / TICKET_W) * tw}px`);
     setChuteTop(Math.round(p.top + p.height / 2 - c.top - 8));
@@ -351,10 +356,14 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
         <div className={`passage ${gate}${beyond ? " beyond" : ""}`} aria-hidden="true">
           <i className="flap fl" />
           <i className="flap fr" />
+          <span className="gate-word">gate {gate === "open" ? "open" : "shut"}</span>
         </div>
 
         <div className="cab right" ref={cabRef}>
           <Bin chads={chads} chuteTop={chuteTop} resetKey={issueId} />
+          <span className="bin-note" aria-hidden="true">
+            1 dot = 1 sign-in
+          </span>
           <Display lines={shown} />
           <div className={`port${belt ? " rolling" : ""}`} ref={portRef} aria-hidden="true">
             <div className="tk copy" ref={copyRef} style={{ visibility: out ? "visible" : "hidden" }}>
@@ -369,8 +378,16 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
 
       <div className="handclip" ref={clipRef}>
         {behind && (
-          <div className="tk behind" role="img" aria-label={`Newer reset link ${behind.serial ?? ""}, sent after the old one, not used`}>
-            <TicketArt {...behind} />
+          <div
+            className="stub"
+            role="img"
+            aria-label={`Newer reset link ${behind.serial ?? ""}, sent after the old one. It stays in the hand.`}
+            style={{ visibility: out ? "visible" : "hidden" }}
+          >
+            <b>{behind.title}</b>
+            <span>No {behind.serial ?? "…"}</span>
+            <span>{behind.conditions}</span>
+            <span className="came">stays in hand</span>
           </div>
         )}
         <button
@@ -411,7 +428,7 @@ export function Lever({ label, on, disabled, onChange }: Props["lever"]) {
       <span className="lever-track" aria-hidden="true">
         <i />
       </span>
-      <span className="lever-state">{on ? "on" : "off"}</span>
+      <span className="lever-note">{on ? "On = hole fixed" : "Off = app has the hole"}</span>
     </button>
   );
 }

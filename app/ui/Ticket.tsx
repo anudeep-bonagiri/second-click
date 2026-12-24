@@ -14,6 +14,8 @@ export const HOLE_R = 27;
 
 export interface TicketFace {
   title: string;
+  // The one instruction, printed on the ticket while it can still be pushed.
+  prompt: string | null;
   serial: string | null;
   issued: string | null;
   email: string | null;
@@ -76,6 +78,16 @@ export function TicketArt(f: TicketFace) {
         <text x="24" y="224" className="t-mono" fontSize="26" fill={INK}>
           not used yet
         </text>
+      )}
+
+      {f.prompt && !f.proven && !f.voided && (
+        <g>
+          <rect x="14" y="246" width={TICKET_W - 28} height="48" fill={INK} />
+          <text x="26" y="281" className="t-disp" fontSize="30" fill={CARD}>
+            {f.prompt}
+          </text>
+          <path d="M524 284 V258 M512 269 L524 256 L536 269" fill="none" stroke={CARD} strokeWidth="5" />
+        </g>
       )}
 
       {f.proven && (

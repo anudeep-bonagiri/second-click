@@ -9,8 +9,8 @@
   --disp: "Overpass Variable", "Overpass", system-ui, sans-serif;
   --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
   --hand: 156px;
-  --iss: 52px;
-  --cab: clamp(300px, 40svh, 350px);
+  --iss: 90px;
+  --cab: clamp(300px, calc(100svh - 486px), 400px);
   color-scheme: light;
 }
 
@@ -90,10 +90,6 @@ button {
   font-weight: 500;
 }
 
-.hook .wide {
-  display: none;
-}
-
 .board-side {
   display: flex;
   align-items: center;
@@ -105,10 +101,10 @@ button {
 .counts {
   margin: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
+  gap: 0 11px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
+  white-space: nowrap;
   align-items: baseline;
 }
 
@@ -126,22 +122,10 @@ button {
   padding: 0 7px;
 }
 
-.counts .later {
-  display: none;
-}
-
 .board-tools {
   display: flex;
   gap: 6px;
   align-items: center;
-}
-
-.speaker {
-  height: 40px;
-  min-width: 40px;
-  border: 1.5px solid var(--card);
-  background: none;
-  color: var(--card);
 }
 
 .yard {
@@ -150,47 +134,43 @@ button {
   position: relative;
 }
 
-/* painted on the wall either side of the lane sign: the way to the next lane */
-.lanes-nav button {
+/* the three lane signs hang from the board: on a phone they are the stepper */
+.lanes-nav {
   position: absolute;
-  top: 8px;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 4;
-  height: 42px;
-  min-width: 52px;
-  padding: 0 8px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 0 10px;
+}
+
+.lanes-nav button {
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
   border: 3px solid var(--ink);
+  border-top: 0;
   background: var(--ink);
   color: var(--card);
   font-weight: 800;
-  font-size: 16px;
+  font-size: 12px;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-align: left;
 }
 
-.lanes-nav .prev {
-  left: 10px;
-}
-
-.lanes-nav .next {
-  right: 10px;
-}
-
-.lanes-nav .ready {
+.lanes-nav b {
+  flex: none;
   background: var(--card);
   color: var(--ink);
-}
-
-.lanes-nav button:focus-visible {
-  outline-color: var(--ink);
-}
-
-.speaker {
-  height: 40px;
-  min-width: 40px;
-  border: 1.5px solid var(--card);
-  background: none;
-  color: var(--card);
-  font-weight: 800;
-  font-size: 15px;
-  padding: 0;
+  padding: 2px 6px 0;
+  font-size: 14px;
 }
 
 .lanes-nav button[aria-current] {
@@ -198,19 +178,29 @@ button {
   color: var(--ink);
 }
 
-.lanes-nav button.next {
-  border-width: 3px;
+.lanes-nav button[aria-current] b {
+  background: var(--ink);
+  color: var(--card);
 }
 
-.lanes-nav button.next {
-  padding: 0 8px;
+.lanes-nav .ready {
+  border-color: var(--card);
+}
+
+.lanes-nav button:focus-visible {
+  outline-color: var(--ink);
 }
 
 .speaker {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: 40px;
+  min-width: 40px;
   padding: 0 8px;
+  border: 1.5px solid var(--card);
+  background: none;
+  color: var(--card);
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 700;
@@ -246,6 +236,7 @@ button {
 
 /* the lane's sign hangs from the board on two rods */
 .hang {
+  display: none;
   position: absolute;
   top: 12px;
   left: 50%;
@@ -384,7 +375,6 @@ button {
 }
 
 .lever-track {
-  grid-row: span 2;
   width: 24px;
   height: 50px;
   border: 1.5px solid var(--card);
@@ -394,20 +384,21 @@ button {
 .lever-track i {
   position: absolute;
   left: 2px;
-  top: 2px;
+  bottom: 2px;
   width: 17px;
   height: 17px;
   background: var(--card);
   transition: transform 180ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 
+/* down is off. Up and yellow is on. */
 .lever[aria-checked="true"] .lever-track i {
-  transform: translateY(26px);
+  transform: translateY(-26px);
+  background: var(--wall);
 }
 
-.lever-state {
-  font-weight: 700;
-  text-transform: uppercase;
+.lever-note {
+  grid-column: 1 / -1;
 }
 
 /* between the cabinets: two flaps, and whatever is beyond them */
@@ -443,6 +434,23 @@ button {
   right: 0;
   transform-origin: right center;
   border-radius: 10px 0 0 10px;
+}
+
+.gate-word {
+  position: absolute;
+  top: calc(60% + 6px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.passage.beyond .gate-word {
+  color: #fff;
 }
 
 .passage.open .flap {
@@ -484,10 +492,22 @@ button {
   pointer-events: none;
 }
 
+.cab.right > .bin-note {
+  position: absolute;
+  left: 14px;
+  bottom: 39px;
+  background: var(--wall);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
 .display {
   border: 1.5px solid var(--card);
   background: var(--ink);
-  height: 50px;
+  height: max(50px, calc(var(--cab) - 252px));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -566,19 +586,20 @@ button {
   margin-right: 24px;
   width: 0;
   height: 0;
-  border: 9px solid transparent;
+  border: 11px solid transparent;
   border-top: 0;
-  border-bottom: 13px solid var(--card);
-  animation: blink 1.1s steps(2, jump-none) infinite;
+  border-bottom: 15px solid var(--card);
+  animation: nudge 1.1s steps(2, jump-none) infinite;
 }
 
 .arrow.off {
   visibility: hidden;
 }
 
-@keyframes blink {
+/* always white: it points by moving, never by dimming */
+@keyframes nudge {
   to {
-    opacity: 0.15;
+    transform: translateY(-5px);
   }
 }
 
@@ -633,9 +654,35 @@ button {
   outline-offset: 3px;
 }
 
-.tk.behind {
-  left: calc(50% - var(--tw, 240px) / 2 + 46px);
-  top: calc(100% - var(--iss) - var(--th, 130px) - 2px - 44px);
+/* lane 2: the newer link, beside the old one, never pushed */
+.stub {
+  position: absolute;
+  left: var(--bx, 60%);
+  bottom: calc(var(--iss) + 2px);
+  width: 118px;
+  height: var(--th, 130px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  color: var(--ink);
+  padding: 7px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.stub b {
+  font-family: var(--disp);
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.stub .came {
+  margin-top: auto;
+  border-top: 2px solid var(--ink);
+  padding-top: 3px;
 }
 
 .t-disp {
@@ -662,14 +709,16 @@ button {
   color: var(--card);
   z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  justify-content: space-between;
+  gap: 0 10px;
+  padding: 4px 10px 0;
 }
 
 .plate {
   margin: 0;
-  flex: 1;
+  flex: 0 0 100%;
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.3;
@@ -1080,6 +1129,7 @@ button {
 @media (min-width: 900px) {
   :root {
     --hand: 160px;
+    --iss: 52px;
     --cab: clamp(300px, 44svh, 380px);
   }
 
@@ -1108,10 +1158,6 @@ button {
     margin-top: 5px;
   }
 
-  .hook .wide {
-    display: inline;
-  }
-
   .board-side {
     margin: 0;
     gap: 20px;
@@ -1129,12 +1175,28 @@ button {
     margin-right: 4px;
   }
 
-  .counts .later {
-    display: inline;
-  }
-
   .lanes-nav {
     display: none;
+  }
+
+  .hang {
+    display: block;
+  }
+
+  /* one bar along the floor: the plate once at the left, the buttons once at the right */
+  .issuer {
+    flex-wrap: nowrap;
+    padding: 0 10px;
+  }
+
+  .lane-1 .issuer > :not(.plate),
+  .lane-2 .issuer > *,
+  .lane-3 .issuer > .plate {
+    display: none;
+  }
+
+  .lane-3 .issuer {
+    justify-content: flex-end;
   }
 
   .yard {
@@ -1152,6 +1214,10 @@ button {
 
   .display {
     height: 92px;
+  }
+
+  .counts {
+    font-size: 15px;
   }
 
   .plate {

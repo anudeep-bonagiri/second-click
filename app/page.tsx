@@ -29,6 +29,7 @@ const CHECK_TITLES: Record<Finding["check"], string> = {
 
 const OWASP = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
 const LANES = ["same link twice", "old link after a new one", "enquiries"];
+const TABS = ["Same link twice", "Old link after new", "Which emails exist"];
 const GONE = "The practice app was restarted on the server. New tickets issued, nothing counted.";
 const SILENT = "The practice app did not answer. Nothing was tried.";
 
@@ -237,7 +238,7 @@ export default function Page() {
     const own = log.filter((l) => l.check === c).map((l) => l.text);
     if (!snap) return [notice ?? "asking the practice app for a reset link"];
     if (notice) return [...own, notice];
-    return own.length ? own : ["no enquiry yet"];
+    return own;
   };
   const allFixed = !flaws.allowLinkReuse && !flaws.allowOldLinkAfterNew && !flaws.discloseAccountExistence;
   const lastLine = notice ?? (log.length ? log[log.length - 1].text : "asking the practice app for a reset link");
@@ -252,6 +253,7 @@ export default function Page() {
   const reuseFace: TicketFace = {
     ...base("reuse"),
     title: "RESET LINK",
+    prompt: !snap || reuseP.length >= 2 ? null : reuseP.length === 0 ? "PUSH UP INTO THE SLOT" : "SAME LINK: PUSH IT AGAIN",
     conditions: "single use",
     uses: uses(reuseP),
     spots: 2,
@@ -262,6 +264,7 @@ export default function Page() {
   const oldFace: TicketFace = {
     ...base("old"),
     title: "OLD LINK",
+    prompt: snap && oldP.length === 0 ? "PUSH THE OLD LINK IN" : null,
     conditions: "sent first",
     uses: uses(oldP),
     spots: 1,
@@ -272,6 +275,7 @@ export default function Page() {
   const newerFace: TicketFace = {
     ...base("newer"),
     title: "NEW LINK",
+    prompt: null,
     conditions: "sent second",
     uses: [],
     spots: 1,
@@ -306,7 +310,9 @@ export default function Page() {
   const dropped = t?.dropped ?? 0;
   const plate = (
     <>
-      <p className="plate">Practice app. Agentboxd: not connected.</p>
+      <p className="plate">
+        Practice app, built into this page. No mail is sent: Agentboxd is not connected.
+      </p>
       <a className="report" href="#report">
         Report
       </a>
@@ -328,7 +334,8 @@ export default function Page() {
             </h1>
             <p className="hook">
               If the gate opens the second time, that is a proven hole.
-              <span className="wide"> This gate is the practice app on this page and every pass is a real request.</span>
+{" "}
+              This gate is the practice app on this page and every pass is a real request.
             </p>
           </div>
           <div className="board-side">
@@ -336,10 +343,10 @@ export default function Page() {
               <span>
                 <b>{tried}</b> tried
               </span>
-              <span className={tried ? undefined : "later"}>
+              <span>
                 <b className={proved > 0 ? "red" : undefined}>{proved}</b> proved
               </span>
-              <span className={tried ? undefined : "later"}>
+              <span>
                 <b>{dropped}</b> dropped
               </span>
             </p>
@@ -360,22 +367,20 @@ export default function Page() {
         </header>
 
         <div className="yard">
-        <nav className="lanes-nav" aria-label="Lanes">
-          {lane > 0 && (
-            <button type="button" className="prev" onClick={() => goLane(lane - 1)} aria-label={`Back to lane ${lane}: ${LANES[lane - 1]}`}>
-              <span aria-hidden="true">&larr;</span> {lane}
-            </button>
-          )}
-          {lane < 2 && (
+        <nav className="lanes-nav" aria-label="The three tests">
+          {TABS.map((name, i) => (
             <button
+              key={name}
               type="button"
-              className={nextLane === lane + 1 ? "next ready" : "next"}
-              onClick={() => goLane(lane + 1)}
-              aria-label={`On to lane ${lane + 2}: ${LANES[lane + 1]}`}
+              className={nextLane === i ? "ready" : undefined}
+              aria-current={lane === i ? "step" : undefined}
+              aria-label={`Test ${i + 1} of 3: ${LANES[i]}`}
+              onClick={() => goLane(i)}
             >
-              {lane + 2} <span aria-hidden="true">&rarr;</span>
+              <b>{i + 1}</b>
+              <span>{name}</span>
             </button>
-          )}
+          ))}
         </nav>
         <div className="lanes" ref={trackRef} onScroll={onTrackScroll}>
           <Gate

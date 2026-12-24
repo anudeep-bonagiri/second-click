@@ -82,7 +82,7 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
         </div>
 
         <div className="cab right booth">
-          <Display lines={lines.slice(-6)} />
+          {lines.length > 0 && <Display lines={lines.slice(-6)} />}
           <div className="glass">
             {e ? (
               <>
@@ -164,7 +164,7 @@ function Slip({ head, email, status, differs }: { head: string; email: string; s
         <wbr />@{host}
       </span>
       <span>made up</span>
-      <span className="came">{status === null ? "not asked yet" : <>answer <b className={differs ? "tell" : undefined}>{status}</b></>}</span>
+      <span className="came">{status === null ? "tap to ask" : <>answer <b className={differs ? "tell" : undefined}>{status}</b></>}</span>
     </span>
   );
 }
