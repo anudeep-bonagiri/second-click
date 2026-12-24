@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/rokkitt";
-import "@fontsource/courier-prime/400.css";
-import "@fontsource/courier-prime/700.css";
+import "@fontsource-variable/overpass";
+import "@fontsource/overpass-mono/400.css";
+import "@fontsource/overpass-mono/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Second Click",
-  description: "Your reset link should work once. We click twice.",
+  description: "Push the same reset link through twice. If the gate opens the second time, that is a proven hole.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#B9D4A8",
+  themeColor: "#14130F",
   colorScheme: "light",
 };
 
