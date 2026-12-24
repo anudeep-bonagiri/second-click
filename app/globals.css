@@ -70,22 +70,25 @@ h1 span {
   display: block;
   white-space: nowrap;
 }
-.check-reuse {
+.sub {
   order: 2;
 }
-.counts {
+.check-reuse {
   order: 3;
 }
-.run {
+.counts {
   order: 4;
 }
-.last {
+.key {
   order: 5;
 }
-.strip {
+.run {
   order: 6;
 }
-.sub {
+.last {
+  order: 7;
+}
+.strip {
   order: 7;
 }
 .check-old {
@@ -102,7 +105,7 @@ h1 span {
 }
 
 .sub {
-  margin: 18px 0 6px;
+  margin: 0 0 2px;
   max-width: 34em;
 }
 
@@ -220,20 +223,21 @@ div.ticket {
 }
 
 /* two tickets, the newer one behind and the older one in reach */
+/* phone: one under the other, the older one first */
 .pair {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   width: calc(100% - var(--gutter));
 }
 .pair > .ticket {
-  grid-area: 1 / 1;
-  width: 94%;
-}
-.pair > .newer {
-  justify-self: end;
+  width: 100%;
 }
 .pair > .older {
-  justify-self: start;
-  margin-top: 13.5%;
+  order: 1;
+}
+.pair > .newer {
+  order: 2;
 }
 
 /* ---------- the punch ---------- */
@@ -356,7 +360,7 @@ details a {
   line-height: 1.1;
 }
 .slip-addr {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .slip-ans {
   margin-top: auto;
@@ -443,6 +447,13 @@ details a {
   outline-offset: 3px;
 }
 
+.key {
+  margin: -6px 0 0;
+  font-family: var(--type);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .last,
 .strip {
   margin: 0;
@@ -489,6 +500,12 @@ summary {
 }
 .log li.verdict {
   font-weight: 700;
+}
+.log li.latest {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 .sheet {
@@ -644,7 +661,7 @@ code {
   }
   .office {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: 360px minmax(0, 1fr);
     column-gap: 48px;
     row-gap: 0;
     align-items: start;
@@ -666,7 +683,17 @@ code {
     gap: 26px;
   }
   h1 {
-    font-size: min(3.5vw, 50px);
+    font-size: min(3.3vw, 46px);
+  }
+  .counts {
+    column-gap: 12px;
+  }
+  .key {
+    margin: -8px 0 0;
+  }
+  /* the log sits right under it here, so the newest line shows once, in the list */
+  .last:not(.notice) {
+    display: none;
   }
   .check-reuse,
   .check-old,
@@ -699,30 +726,46 @@ code {
   .check-ask {
     margin-top: 0;
   }
+  /* 52.5% leaves room beside the card for the whole punch at the same scale */
   .check-reuse .ticket {
-    width: 500px;
-    max-width: 100%;
+    width: 52.5%;
+    max-width: 430px;
   }
   .check-reuse .cap {
     max-width: 500px;
   }
-  .check-ask {
-    display: grid;
-    grid-template-columns: 400px minmax(0, 1fr);
-    column-gap: 28px;
-    align-items: end;
-  }
-  .check-old .cap {
-    max-width: 500px;
-  }
+  /* two tickets, the newer one behind and the older one in reach */
   .pair {
+    display: grid;
     width: 400px;
+    max-width: 100%;
+  }
+  /* wide enough that each address sits on one line */
+  .slips {
+    width: 520px;
+    max-width: 100%;
+  }
+  .check-old .cap,
+  .check-ask .cap {
+    max-width: 520px;
   }
   .pair > .ticket {
+    grid-area: 1 / 1;
     width: 90%;
   }
+  .pair > .newer {
+    order: 0;
+    justify-self: end;
+  }
   .pair > .older {
+    order: 0;
+    justify-self: start;
     margin-top: 11%;
+  }
+  /* only a strip of the newer card shows, so its side label would be cut */
+  .pair > .newer .stub,
+  .pair > .newer .cond {
+    display: none;
   }
   .slip {
     min-height: 132px;

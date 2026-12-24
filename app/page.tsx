@@ -59,6 +59,9 @@ export default function Page() {
   const busyRef = useRef(false);
   const flawsRef = useRef(flaws);
   const soundRef = useRef(sound);
+  // The run that starts by itself on load makes no sound and does not pause
+  // between steps: nobody pressed anything yet, and the page should open on the result.
+  const quietRef = useRef(false);
   const audioRef = useRef<AudioContext | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const ticketRefs = useRef<Partial<Record<TicketId, HTMLElement | null>>>({});
@@ -84,8 +87,14 @@ export default function Page() {
 
   useEffect(() => {
     fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
-    issue(flawsRef.current);
-  }, [issue]);
+    // The page opens on a real run against the practice app, so the counts are
+    // never an empty promise. Same requests as the button, without the sound.
+    quietRef.current = true;
+    run().finally(() => {
+      quietRef.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Put the punch where the spot says, measured from the real ticket.
   const place = useCallback(() => {
@@ -102,7 +111,10 @@ export default function Page() {
     if (spot.at === "rest") x = r.right - m.left + 64 * s;
     else if (spot.at === "edge") x = r.right - m.left + 36 * s;
     else x = r.left - m.left + HOLES[spot.at].x * s;
-    setPos({ x, y, scale: s, ready: true });
+    // On a phone there is no room beside the card, so the punch waits off the
+    // counter and reaches in from the right edge only when a link is used.
+    const parked = spot.at === "rest" && window.innerWidth < 900;
+    setPos({ x, y, scale: s, ready: !parked });
   }, [spot]);
 
   useLayoutEffect(() => {
@@ -120,7 +132,7 @@ export default function Page() {
 
   // One click of the punch: a short burst of noise, made here, no file.
   function click() {
-    if (!soundRef.current) return;
+    if (!soundRef.current || quietRef.current) return;
     try {
       const AC: typeof AudioContext =
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -150,7 +162,7 @@ export default function Page() {
     if (!s) return false;
     const used = s.punches.filter((p) => p.ticket === ticket).length;
     if (used >= (ticket === "reuse" ? 2 : 1)) return false;
-    const still = prefersStill();
+    const still = prefersStill() || quietRef.current;
     setNotice(null);
     setSpot({ ticket, at: "edge", closed: false });
     await sleep(still ? 0 : 240);
@@ -207,7 +219,7 @@ export default function Page() {
     }
   }
 
-  async function guarded(fn: () => Promise<unknown>) {
+  async function guarded(fn: () => Promise<unknown>): Promise<void> {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -225,7 +237,7 @@ export default function Page() {
   // Run: fresh tickets, then every step in order, each one a real request.
   const run = () =>
     guarded(async () => {
-      const gap = prefersStill() ? 80 : 460;
+      const gap = quietRef.current ? 0 : prefersStill() ? 80 : 460;
       setNotice(null);
       if (!(await issue(flawsRef.current))) return;
       await sleep(gap);
@@ -269,7 +281,7 @@ export default function Page() {
   const reuseFace: TicketFace = {
     ...face("reuse"),
     title: "ONE USE",
-    rule: ["Single use and expire after", "an appropriate period."],
+    rule: ["Works once, then expires."],
     holes: reuseP.filter((p) => p.loggedIn).map((p) => ({ wrong: p.wrong })),
     state:
       fReuse?.verdict === "proven"
@@ -296,7 +308,7 @@ export default function Page() {
   const newerFace: TicketFace = {
     ...face("newer"),
     title: "NEW LINK",
-    rule: [],
+    rule: ["Sent after the old one. Not used here."],
     holes: [],
     state: "",
     proven: false,
@@ -316,7 +328,7 @@ export default function Page() {
         </h1>
         <p className="sub">
           Second Click marks a finding proven only when the second click ends in a successful login
-          with a new password. Try it on the practice app.
+          with a new password. Below is a real run against the practice app built into this page.
         </p>
 
         <button type="button" className="run" onClick={run} disabled={busy || !snap}>
@@ -335,17 +347,32 @@ export default function Page() {
           </span>
         </p>
 
-        <p className="last" role="status">
+        <p className="key">
+          Proved: the second click logged in. Dropped: the app refused it, so it is left out of the
+          report.
+        </p>
+
+        <p className={notice ? "last notice" : "last"} role="status">
           {lastLine}
         </p>
 
-        <p className="strip">Agentboxd: not connected. These tickets come from the practice app.</p>
+        <p className="strip">
+          Practice run. These links come from the practice app built into this page. Agentboxd, the
+          inbox service for testing your own app by email, is not connected.
+        </p>
 
         <section className="sheet-log" aria-label="Log of this run">
           <h2>Log</h2>
           <ol className="log">
             {log.map((l, i) => (
-              <li key={i} className={/^(PROVEN|DROPPED|NOT TESTED)/.test(l.text) ? "verdict" : undefined}>
+              <li
+                key={i}
+                className={
+                  [/^(PROVEN|DROPPED|NOT TESTED)/.test(l.text) ? "verdict" : "", i === log.length - 1 ? "latest" : ""]
+                    .join(" ")
+                    .trim() || undefined
+                }
+              >
                 {l.text}
               </li>
             ))}
@@ -555,7 +582,7 @@ export default function Page() {
           <summary>Sources</summary>
           <ul className="sources">
             <li>
-              Rules printed on the tickets:{" "}
+              The rule each ticket tests, in short words:{" "}
               <a href={OWASP} target="_blank" rel="noopener noreferrer">
                 OWASP Forgot Password Cheat Sheet
               </a>
@@ -618,7 +645,11 @@ function Slip({
     <span className="slip">
       <span className="slip-head">Enquiry</span>
       <span className="slip-who">{head}</span>
-      <span className="slip-addr">{email}</span>
+      <span className="slip-addr">
+        {email.split("@")[0]}
+        <wbr />
+        {email.includes("@") ? `@${email.split("@")[1]}` : ""}
+      </span>
       {body === null ? (
         <span className="slip-ans wait">tap to ask</span>
       ) : (

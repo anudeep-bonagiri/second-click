@@ -16,7 +16,7 @@ Run it:
 ```
 npm install
 npm run build
-npm run start        # open the printed URL, press Run
+npm run start        # open the printed URL: the three checks run on load
 npm test             # 25 tests for the core logic
 ```
 
