@@ -5,9 +5,9 @@ import type { Flaws } from "../../../lib/practiceApp";
 // One step of a run against the in-memory practice app. "issue" opens a counter
 // and issues the reset links, "punch" uses one link once and tries the login,
 // "ask" sends the two forgot-page enquiries. Each answer is what the practice
-// app returned for that step. No email provider is used, so it needs no key.
+// app returned for that step. "probe" asks the forgot page about one typed address. No email provider is used, so it needs no key.
 export async function POST(req: Request) {
-  let body: { action?: string; id?: string; ticket?: string; flaws?: Partial<Flaws> } = {};
+  let body: { action?: string; id?: string; ticket?: string; email?: string; flaws?: Partial<Flaws> } = {};
   try {
     body = await req.json();
   } catch {
@@ -38,6 +38,12 @@ export async function POST(req: Request) {
   if (body.action === "ask") {
     counter.ask();
     return NextResponse.json({ id: body.id, ...counter.snapshot() });
+  }
+  if (body.action === "probe") {
+    const email = typeof body.email === "string" ? body.email.trim().slice(0, 120) : "";
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return NextResponse.json({ error: "not an address" }, { status: 400 });
+    const probe = counter.probe(email);
+    return NextResponse.json({ id: body.id, probe, ...counter.snapshot() });
   }
   return NextResponse.json({ error: "unknown action" }, { status: 400 });
 }

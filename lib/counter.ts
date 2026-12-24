@@ -159,6 +159,15 @@ export class Counter {
     return this.enquiry;
   }
 
+  // Ask the forgot page about one address the visitor typed. The address and
+  // the answer go back to the screen and are not kept or logged here, and this
+  // never changes a verdict: the finding is judged on the two fixed addresses.
+  probe(email: string): { email: string; status: number; bodyText: string } {
+    const r = this.askApp.forgot(email);
+    this.say("account-existence", "asked the forgot page about an address typed on the page");
+    return { email, status: r.status, bodyText: r.bodyText };
+  }
+
   snapshot(): Snapshot {
     const findings = sortByExposure([...this.found.values()]);
     return {

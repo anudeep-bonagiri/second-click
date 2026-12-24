@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Counter, openCounter, findCounter } from "./counter";
+import { Counter, KNOWN, openCounter, findCounter } from "./counter";
 import { SECURE } from "./practiceApp";
 
 const ALL = { allowLinkReuse: true, allowOldLinkAfterNew: true, discloseAccountExistence: true };
@@ -37,5 +37,13 @@ describe("the practice counter, one step at a time", () => {
     const { id, counter } = openCounter(SECURE);
     expect(findCounter(id)).toBe(counter);
     expect(findCounter("nope")).toBeNull();
+  });
+
+  it("answers a typed address without changing any verdict", () => {
+    const c = new Counter(ALL);
+    expect(c.probe("someone@made-up.example")).toMatchObject({ status: 404 });
+    expect(c.probe(KNOWN)).toMatchObject({ status: 200 });
+    expect(c.snapshot().tally.tried).toBe(0);
+    expect(new Counter(SECURE).probe("someone@made-up.example").status).toBe(200);
   });
 });
