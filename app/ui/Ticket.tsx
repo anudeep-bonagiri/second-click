@@ -1,125 +1,81 @@
 // One reset link drawn as a card ticket, 57.2 by 31. Everything printed on it
 // comes from the practice app's own answers: the serial is the first and last
-// four characters of the real token, each request line is a real use, and a
-// hole is there only because that use ended in a login.
+// four characters of the real token, a hole is there only because that use
+// ended in a login, and the stamp is the verdict.
 
 export const TICKET_W = 572;
 export const TICKET_H = 310;
 // Where the die lands, first use and second use. The right end goes into the gate first.
 export const HOLES = [
-  { x: 430, y: 72 },
-  { x: 506, y: 72 },
+  { x: 412, y: 82 },
+  { x: 502, y: 82 },
 ] as const;
-export const HOLE_R = 27;
+export const HOLE_R = 36;
 
 export interface TicketFace {
   title: string;
-  // The one instruction, printed on the ticket while it can still be pushed.
-  prompt: string | null;
   serial: string | null;
-  issued: string | null;
-  email: string | null;
-  conditions: string;
-  // One per use, in order: what the reset answered and whether the login worked.
-  uses: { status: number; loggedIn: boolean; wrong: boolean }[];
+  // One per use, in order, and whether the login that followed worked.
+  uses: { loggedIn: boolean; wrong: boolean }[];
   spots: 1 | 2;
-  proven: boolean;
-  needs: string | null;
-  voided: boolean;
+  stamp: "proven" | "refused" | null;
 }
 
 const INK = "#14130F";
 const CARD = "#FBF8EE";
 const RED = "#D7191F";
 const GREY = "#D4D1C6";
+const TIMES = ["Not used yet", "Signed in once", "Signed in twice"];
 
-export function TicketArt(f: TicketFace) {
+// bare: the same ticket seen through the glass port, where only the holes show.
+export function TicketArt({ bare = false, ...f }: TicketFace & { bare?: boolean }) {
   const holes = f.uses.filter((u) => u.loggedIn);
+  const proven = f.stamp === "proven";
   return (
     <svg viewBox={`0 0 ${TICKET_W} ${TICKET_H}`} aria-hidden="true" focusable="false">
-      <rect x="2" y="2" width={TICKET_W - 4} height={TICKET_H - 4} fill={f.voided ? GREY : CARD} stroke={INK} strokeWidth="4" />
-      <line x1="372" y1="14" x2="372" y2="150" stroke={INK} strokeWidth="2" strokeDasharray="3 7" />
-      <text x="24" y="54" className="t-disp" fontSize="44" fill={INK}>
-        {f.title}
-      </text>
-      <text x="24" y="92" className="t-mono t-b" fontSize="28" fill={INK}>
-        No {f.serial ?? "…"}
-      </text>
-      <text x="24" y="126" className="t-mono" fontSize="26" fill={INK}>
-        issued {f.issued ?? "…"}
-      </text>
-      <text x="468" y="146" className="t-mono t-b" fontSize="26" fill={INK} textAnchor="middle">
-        {f.conditions}
-      </text>
-      <text x="24" y="178" className="t-disp" fontSize="24" fill={INK}>
-        TO
-      </text>
-      <text x="200" y="178" className="t-mono" fontSize="24" fill={INK}>
-        {f.email ?? ""}
-      </text>
-
+      <rect x="2" y="2" width={TICKET_W - 4} height={TICKET_H - 4} fill={f.stamp === "refused" ? GREY : CARD} stroke={INK} strokeWidth="4" />
       {Array.from({ length: f.spots }, (_, i) => {
-        const h = HOLES[i];
+        const h = HOLES[f.spots === 1 ? 1 : i];
         const hole = holes[i];
         if (hole) return <circle key={i} cx={h.x} cy={h.y} r={HOLE_R} fill={hole.wrong ? RED : INK} />;
         return (
           <g key={i}>
-            <circle cx={h.x} cy={h.y} r={HOLE_R} fill="none" stroke={INK} strokeWidth="2" strokeDasharray="5 6" />
-            <text x={h.x} y={h.y + 9} className="t-mono" fontSize="26" fill={INK} textAnchor="middle">
-              {i + 1}
-            </text>
+            <circle cx={h.x} cy={h.y} r={HOLE_R} fill="none" stroke={INK} strokeWidth="3" strokeDasharray="6 7" />
+            {!bare && f.spots === 2 && (
+              <text x={h.x} y={h.y + 12} fontSize="36" fontWeight="700" fill={INK} textAnchor="middle">
+                {i + 1}
+              </text>
+            )}
           </g>
         );
       })}
-
-      <line x1="14" y1="192" x2={TICKET_W - 14} y2="192" stroke={INK} strokeWidth="2" />
-      {f.uses.length === 1 && (
-        <text x="24" y="224" className="t-mono t-b" fontSize="26" fill={INK}>
-          push 1: reset {f.uses[0].status} {f.uses[0].loggedIn ? "signed in" : "refused"}
-        </text>
-      )}
-      {f.uses.length === 2 && (
-        <text x="24" y="222" className="t-mono t-b" fontSize="24" fill={INK}>
-          {f.uses.map((u, i) => `${i + 1}: ${u.status} ${u.loggedIn ? "signed in" : "refused"}`).join("  ")}
-        </text>
-      )}
-      {f.uses.length === 0 && (
-        <text x="24" y="224" className="t-mono" fontSize="26" fill={INK}>
-          not used yet
-        </text>
-      )}
-
-      {f.prompt && !f.proven && !f.voided && (
-        <g>
-          <rect x="14" y="246" width={TICKET_W - 28} height="48" fill={INK} />
-          <text x="26" y="281" className="t-disp" fontSize="30" fill={CARD}>
-            {f.prompt}
+      {f.stamp && <rect x="14" y="196" width={TICKET_W - 28} height="100" fill={proven ? RED : INK} />}
+      {!f.stamp && <line x1="28" y1="190" x2={TICKET_W - 28} y2="190" stroke={INK} strokeWidth="3" strokeDasharray="3 9" />}
+      {!bare && (
+        <>
+          <text x="28" y="82" fontSize="60" fontWeight="800" fill={INK}>
+            {f.title}
           </text>
-          <path d="M524 284 V258 M512 269 L524 256 L536 269" fill="none" stroke={CARD} strokeWidth="5" />
-        </g>
-      )}
-
-      {f.proven && (
-        <g>
-          <rect x="14" y="234" width={TICKET_W - 28} height="64" fill={RED} />
-          <text x="24" y="262" className="t-disp" fontSize="28" fill="#fff">
-            PROVEN
+          <text x="28" y="138" fontSize="38" fontWeight="500" fill={INK}>
+            {f.serial ?? ""}
           </text>
-          <text x="24" y="291" className="t-disp" fontSize="28" fill="#fff">
-            ATTACKER NEEDS: {(f.needs ?? "").toUpperCase()}
-          </text>
-        </g>
-      )}
-      {f.voided && (
-        <g>
-          <rect x="14" y="246" width={TICKET_W - 28} height="50" fill={INK} />
-          <text x="22" y="282" className="t-disp" fontSize="32" fill={CARD}>
-            VOID
-          </text>
-          <text x="112" y="280" className="t-disp" fontSize="24" fill={CARD}>
-            DROPPED: LEFT OUT OF THE REPORT
-          </text>
-        </g>
+          {f.stamp ? (
+            <>
+              <text x="34" y="268" fontSize="62" fontWeight="800" fill={CARD}>
+                {proven ? "Proven" : "Refused"}
+              </text>
+              {proven && (
+                <text x={TICKET_W - 34} y="264" fontSize="38" fontWeight="600" fill={CARD} textAnchor="end">
+                  {TIMES[f.uses.length].toLowerCase()}
+                </text>
+              )}
+            </>
+          ) : (
+            <text x="28" y="256" fontSize="42" fontWeight="600" fill={INK}>
+              {TIMES[holes.length]}
+            </text>
+          )}
+        </>
       )}
     </svg>
   );

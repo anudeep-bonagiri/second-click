@@ -3,35 +3,78 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot, TicketId, Punch as PunchRecord } from "../lib/counter";
 import type { Finding } from "../lib/findings";
+import type { Flaws } from "../lib/practiceApp";
 import type { TicketFace } from "./ui/Ticket";
-import { Gate, type GateHandle, type PassResult } from "./ui/Gate";
-import { Enquiry, type EnquiryHandle } from "./ui/Enquiry";
+import { Gate, type GateHandle, type LeverProps, type PassResult } from "./ui/Gate";
+import { Enquiry, type EnquiryHandle, type Reply } from "./ui/Enquiry";
 import { makeSound, prefersStill, sleep, type Sound } from "./ui/sound";
 
-interface Flaws {
-  allowLinkReuse: boolean;
-  allowOldLinkAfterNew: boolean;
-  discloseAccountExistence: boolean;
-}
-
-interface Status {
-  agentboxd: { connected: boolean; label: string };
-  anthropic: { connected: boolean; label: string };
-}
-
 type Counter = Snapshot & { id: string; run: string };
+type Stage = "start" | "once" | "proven" | "dropped";
 
-const CHECK_TITLES: Record<Finding["check"], string> = {
-  "link-reuse": "Same reset link used again",
-  "old-link-after-new": "Old link used after a newer one was sent",
-  "account-existence": "Forgot page reveals which emails have accounts",
-};
+// The three checks in order: the hole each one looks for, the lever that closes
+// it, and the requests that take the check from start to finish.
+const CHECKS: { id: Finding["check"]; name: string; flaw: keyof Flaws; fix: string; steps: object[] }[] = [
+  {
+    id: "link-reuse",
+    name: "Same link twice",
+    flaw: "allowLinkReuse",
+    fix: "Cancel links after use",
+    steps: [
+      { action: "punch", ticket: "reuse" },
+      { action: "punch", ticket: "reuse" },
+    ],
+  },
+  {
+    id: "old-link-after-new",
+    name: "Old link after a new one",
+    flaw: "allowOldLinkAfterNew",
+    fix: "Cancel old links",
+    steps: [{ action: "punch", ticket: "old" }],
+  },
+  {
+    id: "account-existence",
+    name: "Which emails exist",
+    flaw: "discloseAccountExistence",
+    fix: "Same answer for all",
+    steps: [{ action: "ask" }],
+  },
+];
+
+// The practice app starts with the second hole already closed, so the three
+// checks show both outcomes before any lever is pulled.
+const START: Flaws = { allowLinkReuse: true, allowOldLinkAfterNew: false, discloseAccountExistence: true };
 
 const OWASP = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
-const LANES = ["same link twice", "old link after a new one", "which emails exist"];
-const TABS = ["Same link twice", "Old link after new", "Which emails exist"];
-const GONE = "The practice app was restarted on the server. New links issued, nothing counted.";
-const SILENT = "The practice app did not answer. Nothing was tried.";
+const GONE = "The demo app restarted, so here is a new link.";
+const SILENT = "The demo app did not answer. Nothing was tried.";
+
+// What the sign board says at each stage of each check: one headline, one line.
+function board(lane: number, stage: Stage, pulled: boolean): [string, string] {
+  if (lane === 0) {
+    if (stage === "proven") return ["The gate opened twice for one link.", "Both logins worked, so this hole is proven."];
+    if (stage === "dropped") return ["The second push was refused.", "The fix works, so this check is dropped."];
+    return [
+      pulled ? "Push the new link through twice." : "Push the same reset link through twice.",
+      stage === "once"
+        ? "It opened, as it should the first time."
+        : pulled
+          ? "The fix is on: a link stops working once it is used."
+          : "If it opens twice, the app has a security hole.",
+    ];
+  }
+  if (lane === 1) {
+    if (stage === "proven") return ["The old link still opened the gate.", "A login worked through it, so this hole is proven."];
+    if (stage === "dropped") return ["The old link was refused.", "The newer link cancelled it, so this check is dropped."];
+    return ["Push the older of two reset links.", "The newer link should have cancelled it."];
+  }
+  if (stage === "proven") return ["The forgot page gives people away.", "The two answers differ, so this hole is proven."];
+  if (stage === "dropped") return ["Both emails get the same answer.", "The fix works, so this check is dropped."];
+  return [
+    "Ask the forgot page about two emails.",
+    pulled ? "The fix is on: every email gets the same answer." : "Different answers tell a stranger who has an account.",
+  ];
+}
 
 async function call(body: unknown): Promise<{ status: number; data: any }> {
   const res = await fetch("/api/counter", {
@@ -42,22 +85,20 @@ async function call(body: unknown): Promise<{ status: number; data: any }> {
   return { status: res.status, data: await res.json().catch(() => null) };
 }
 
+const glide = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth" });
+
 export default function Page() {
-  // The practice app starts with two holes open and one closed, so a first
-  // run shows both outcomes: proven, and refused and dropped.
-  const [flaws, setFlaws] = useState<Flaws>({
-    allowLinkReuse: true,
-    allowOldLinkAfterNew: false,
-    discloseAccountExistence: true,
-  });
-  const [wire, setWire] = useState<Partial<Record<Finding["check"], string>>>({});
-  const [opening, setOpening] = useState<"run" | "done" | "off">("run");
+  const [flaws, setFlaws] = useState<Flaws>(START);
   const [snap, setSnap] = useState<Counter | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [soundOn, setSoundOn] = useState(false);
   const [lane, setLane] = useState(0);
+  // Which levers hang on their cabinet: one appears when its check first has an answer.
+  const [levers, setLevers] = useState([false, false, false]);
+  const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [wire, setWire] = useState<string[]>([]);
+  const [soundOn, setSoundOn] = useState(false);
 
   const snapRef = useRef<Counter | null>(null);
   // The run as of the last answer, which can be ahead of the screen while a gate is still moving.
@@ -65,11 +106,10 @@ export default function Page() {
   const busyRef = useRef(false);
   const flawsRef = useRef(flaws);
   const soundRef = useRef<Sound | null>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const boardRef = useRef<HTMLElement>(null);
   const began = useRef(false);
-  const gate1 = useRef<GateHandle>(null);
-  const gate2 = useRef<GateHandle>(null);
+  const scene = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLElement>(null);
+  const gate = useRef<GateHandle>(null);
   const win = useRef<EnquiryHandle>(null);
   const sound = useMemo<Sound>(
     () => ({
@@ -85,59 +125,55 @@ export default function Page() {
   const keep = (c: Counter) => {
     snapRef.current = c;
     setSnap(c);
+    setLevers((was) => CHECKS.map((k, i) => was[i] || c.findings.some((f) => f.check === k.id)));
   };
 
-  const sent = (check: Finding["check"], status: number) =>
-    setWire((w) => ({ ...w, [check]: `POST /api/counter ${status}` }));
-
   // Sign up the test account and ask for the reset links.
-  const issue = useCallback(async (f: Flaws): Promise<Counter | null> => {
+  const issue = useCallback(async (f: Flaws): Promise<boolean> => {
     try {
       const r = await call({ action: "issue", flaws: f });
       if (r.status !== 200 || !r.data) throw new Error("no counter");
-      setWire({});
+      setNotice(null);
+      setWire([`POST /api/counter issue ${r.status}`]);
       runRef.current = r.data.run;
       keep(r.data as Counter);
-      return r.data as Counter;
+      return true;
     } catch {
       setNotice(SILENT);
-      return null;
+      return false;
     }
   }, []);
 
-  // The opening run, once, on arrival. The page makes the first push of test 1
-  // and runs tests 2 and 3, each a real request to the practice app. The second
-  // push of test 1 is left for the visitor.
+  // One step of a check: one real request to the practice app. Null when there is no answer to show.
+  const send = useCallback(
+    async (step: object): Promise<any | null> => {
+      setNotice(null);
+      try {
+        const r = await call({ ...step, run: runRef.current });
+        if (r.status === 410) {
+          if (await issue(flawsRef.current)) setNotice(GONE);
+          return null;
+        }
+        setWire((w) => [...w, `POST /api/counter ${(step as { action: string }).action} ${r.status}`]);
+        if (r.status !== 200 || !r.data) return null;
+        runRef.current = r.data.run;
+        return r.data;
+      } catch {
+        setNotice(SILENT);
+        return null;
+      }
+    },
+    [issue],
+  );
+
   useEffect(() => {
     if (began.current) return;
     began.current = true;
-    fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
-    void (async () => {
-      if (!(await issue(flawsRef.current))) return setOpening("off");
-      // No motion here: the answers are on the screen as soon as they are back,
-      // so the first thing a visitor sees is a result.
-      await sleep(80);
-      await gate1.current?.feed(true);
-      await gate2.current?.feed(true);
-      await win.current?.push(true);
-      setOpening((o) => (o === "run" ? "done" : o));
-    })();
+    void issue(flawsRef.current);
   }, [issue]);
 
-  // The cabinets fill whatever height the sign board leaves.
-  useEffect(() => {
-    const b = boardRef.current;
-    if (!b) return;
-    const set = () =>
-      document.documentElement.style.setProperty("--board", `${Math.round(b.getBoundingClientRect().height)}px`);
-    set();
-    const ro = new ResizeObserver(set);
-    ro.observe(b);
-    return () => ro.disconnect();
-  }, []);
-
   async function guarded<T>(fn: () => Promise<T>): Promise<T | null> {
-    if (busyRef.current) return null;
+    if (busyRef.current || !snapRef.current) return null;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -148,545 +184,335 @@ export default function Page() {
     }
   }
 
-  // One pass through a gate: one real request. The answer goes on the screen
-  // when the gate calls commit, which is when the die comes down.
+  // One pass through a gate. The answer goes on the screen when the gate calls
+  // commit, which is when the die comes down.
   const pass = (ticket: "reuse" | "old") => (): Promise<PassResult | null> =>
     guarded(async () => {
-      const s = snapRef.current;
-      if (!s) return null;
-      setNotice(null);
-      let r: { status: number; data: any };
-      try {
-        r = await call({ action: "punch", run: runRef.current, ticket });
-      } catch {
-        setNotice(SILENT);
-        return null;
-      }
-      if (r.status === 410) {
-        await issue(flawsRef.current);
-        setNotice(GONE);
-        return null;
-      }
-      sent(ticket === "reuse" ? "link-reuse" : "old-link-after-new", r.status);
-      const punch = r.data?.punch as PunchRecord | null;
-      if (r.status !== 200 || !punch) return null;
-      runRef.current = r.data.run;
-      return { punch, commit: () => keep(r.data as Counter) };
+      const data = await send({ action: "punch", ticket });
+      const punch = data?.punch as PunchRecord | null | undefined;
+      return punch ? { punch, commit: () => keep(data as Counter) } : null;
     });
 
-  const ask = async (): Promise<boolean> =>
-    (await guarded(async () => {
-      const s = snapRef.current;
-      if (!s || s.enquiry) return false;
-      setNotice(null);
-      try {
-        const r = await call({ action: "ask", run: runRef.current });
-        if (r.status === 410) {
-          await issue(flawsRef.current);
-          setNotice(GONE);
-          return false;
-        }
-        sent("account-existence", r.status);
-        if (r.status === 200) {
-          runRef.current = r.data.run;
-          keep(r.data as Counter);
-        }
-        return r.status === 200;
-      } catch {
-        setNotice(SILENT);
-        return false;
-      }
-    })) ?? false;
+  const ask = () =>
+    guarded(async () => {
+      const data = await send({ action: "ask" });
+      if (data) keep(data as Counter);
+    });
 
   const probe = (email: string) =>
     guarded(async () => {
-      const s = snapRef.current;
-      if (!s) return null;
-      try {
-        const r = await call({ action: "probe", run: runRef.current, email });
-        if (r.status === 410) {
-          await issue(flawsRef.current);
-          setNotice(GONE);
-          return null;
-        }
-        sent("account-existence", r.status);
-        if (r.status !== 200 || !r.data?.probe) return null;
-        runRef.current = r.data.run;
-        const { probe: answer, ...rest } = r.data;
-        keep(rest as Counter);
-        return answer as { email: string; status: number; bodyText: string };
-      } catch {
-        return null;
-      }
+      const data = await send({ action: "probe", email });
+      if (!data) return null;
+      const { probe: answer, ...rest } = data;
+      keep(rest as Counter);
+      return answer as Reply;
     });
 
-  function goLane(i: number) {
-    const t = trackRef.current;
-    if (!t) return;
-    if (t.scrollWidth > t.clientWidth + 4) t.scrollTo({ left: i * t.clientWidth, behavior: prefersStill() ? "auto" : "smooth" });
-    setLane(i);
-  }
+  const held = busy || moving || running;
+  const finding = (i: number) => snap?.findings.find((f) => f.check === CHECKS[i].id) ?? null;
 
-  function onTrackScroll() {
-    const t = trackRef.current;
-    if (t && t.clientWidth) setLane(Math.round(t.scrollLeft / t.clientWidth));
-  }
-
-  // Every check in order, through the same gates, each step a real request.
-  async function runAll() {
-    const gap = prefersStill() ? 120 : 700;
-    setOpening("off");
-    document.getElementById("scene")?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth" });
-    if (!(await guarded(() => issue(flawsRef.current)))) return;
-    goLane(0);
-    await sleep(gap);
-    await gate1.current?.feed();
-    await sleep(gap);
-    await gate1.current?.feed();
-    await sleep(gap * 1.6);
-    goLane(1);
-    await sleep(gap);
-    await gate2.current?.feed();
-    await sleep(gap * 1.6);
-    goLane(2);
-    await sleep(gap);
-    await win.current?.push();
-  }
-
-  function flip(key: keyof Flaws, on: boolean) {
-    const next = { ...flawsRef.current, [key]: on };
-    setOpening("off");
+  // Pull a lever. The practice app changed, so new links are issued, and the
+  // checks already finished are run again on it.
+  function flip(i: number, fixed: boolean) {
+    if (held || !snap) return;
+    const next = { ...flawsRef.current, [CHECKS[i].flaw]: !fixed };
+    const again = CHECKS.filter((_, j) => j !== i && finding(j)).flatMap((c) => c.steps);
     flawsRef.current = next;
     setFlaws(next);
-    // The practice app changed, so the old tickets no longer describe it.
-    void guarded(() => issue(next));
+    sound.click();
+    void guarded(async () => {
+      if (!(await issue(next))) return;
+      for (const step of again) {
+        const data = await send(step);
+        if (data) keep(data as Counter);
+      }
+    });
   }
 
-  const fresh = () => {
-    setOpening("off");
-    void guarded(() => issue(flawsRef.current));
-  };
+  function openCheck(i: number) {
+    if (held) return;
+    setLane(i);
+    glide(scene.current);
+  }
+
+  function seeResults() {
+    glide(results.current);
+    results.current?.focus({ preventScroll: true });
+  }
+
+  // Every check in order, on its own gate, each step a real request.
+  async function runAll() {
+    if (held || !snap) return;
+    const gap = prefersStill() ? 120 : 700;
+    setRunning(true);
+    setLane(0);
+    glide(scene.current);
+    if (await guarded(() => issue(flawsRef.current))) {
+      await sleep(gap);
+      await gate.current?.feed();
+      await sleep(gap);
+      await gate.current?.feed();
+      await sleep(gap * 1.6);
+      setLane(1);
+      await sleep(gap);
+      await gate.current?.feed();
+      await sleep(gap * 1.6);
+      setLane(2);
+      await sleep(gap);
+      await win.current?.push();
+      await sleep(gap * 2);
+      seeResults();
+    }
+    setRunning(false);
+  }
+
+  function startOver() {
+    if (held) return;
+    flawsRef.current = START;
+    setFlaws(START);
+    setLane(0);
+    glide(scene.current);
+    void guarded(async () => {
+      if (await issue(START)) setLevers([false, false, false]);
+    });
+  }
 
   function toggleSound() {
-    const next = !soundOn;
-    setSoundOn(next);
-    sound.setOn(next);
-    if (next) sound.click();
+    sound.setOn(!soundOn);
+    if (!soundOn) sound.click();
+    setSoundOn(!soundOn);
   }
 
-  const t = snap?.tally;
   const punches = snap?.punches ?? [];
-  const reuseP = punches.filter((p) => p.ticket === "reuse");
-  const oldP = punches.filter((p) => p.ticket === "old");
-  const tk = (id: TicketId) => snap?.tickets.find((x) => x.id === id) ?? null;
-  const finding = (c: Finding["check"]) => snap?.findings.find((f) => f.check === c) ?? null;
-  const fReuse = finding("link-reuse");
-  const fOld = finding("old-link-after-new");
-  const fAsk = finding("account-existence");
+  const usesOf = (id: TicketId) => punches.filter((p) => p.ticket === id);
+  const mine = usesOf(lane === 0 ? "reuse" : "old");
+  const verdict = finding(lane)?.verdict;
+  const stage: Stage = verdict === "proven" ? "proven" : verdict ? "dropped" : lane === 0 && mine.length === 1 ? "once" : "start";
+  const fixed = !flaws[CHECKS[lane].flaw];
+  const [title, line] = board(lane, stage, fixed && levers[lane]);
+
+  const push = () => void gate.current?.feed();
+  const act: { label: string; go: () => void } = running
+    ? { label: "Running all three", go: () => {} }
+    : !snap
+      ? { label: notice ? "Try again" : "Push the link in", go: () => void issue(flawsRef.current) }
+      : stage === "proven"
+        ? { label: "Turn on the fix", go: () => flip(lane, true) }
+        : stage === "dropped"
+          ? lane < 2
+            ? { label: "Next check", go: () => openCheck(lane + 1) }
+            : { label: "See the results", go: seeResults }
+          : lane === 0
+            ? { label: stage === "once" ? "Push it again" : "Push the link in", go: push }
+            : lane === 1
+              ? { label: "Push the old link in", go: push }
+              : { label: "Ask about both", go: () => void win.current?.push() };
+
+  const lever: LeverProps | null = levers[lane]
+    ? { label: CHECKS[lane].fix, on: fixed, onChange: (on) => flip(lane, on) }
+    : null;
+
+  const serial = (id: TicketId) => snap?.tickets.find((t) => t.id === id)?.serial ?? null;
+  const face = (id: TicketId, name: string, spots: 1 | 2): TicketFace => ({
+    title: name,
+    serial: serial(id),
+    uses: usesOf(id),
+    spots,
+    stamp: stage === "proven" ? "proven" : stage === "dropped" ? "refused" : null,
+  });
+  const accepted = mine.filter((p) => p.loggedIn);
+  const link = lane === 0 ? "Reset link" : "Older reset link";
+  const ticketLabel = !snap
+    ? `${link}, being issued`
+    : `${link} ${serial(lane === 0 ? "reuse" : "old")}. ${
+        stage === "proven"
+          ? "The gate opened when it should not have. Proven."
+          : stage === "dropped"
+            ? "The gate refused it."
+            : stage === "once"
+              ? "Used once, the gate opened. Press or drag it up to push it in again."
+              : "Not used yet. Press or drag it up to push it into the gate."
+      }`;
+  const common = { issueId: snap?.id ?? null, lever, onMoving: setMoving };
+
+  const { tried, proven, dropped } = snap?.tally ?? { tried: 0, proven: 0, dropped: 0 };
   const log = snap?.log ?? [];
-  const linesFor = (c: Finding["check"]) => {
-    const own = log.filter((l) => l.check === c).map((l) => l.text);
-    if (!snap) return [notice ?? "asking the practice app for a reset link"];
-    if (notice) return [...own, notice];
-    return own;
-  };
-  const allFixed = !flaws.allowLinkReuse && !flaws.allowOldLinkAfterNew && !flaws.discloseAccountExistence;
-  const lastLine = notice ?? (log.length ? log[log.length - 1].text : "asking the practice app for a reset link");
-
-  const base = (id: TicketId) => {
-    const x = tk(id);
-    return { serial: x?.serial ?? null, issued: x ? clock(x.issuedAt) : null, email: x?.email ?? null };
-  };
-  const uses = (ps: PunchRecord[]) => ps.map((p) => ({ status: p.resetStatus, loggedIn: p.loggedIn, wrong: p.wrong }));
-  const shortNeed = (f: Finding | null) => (f ? f.attackerNeeds.split(",")[0] : null);
-  const wireFor = (c: Finding["check"]) => wire[c] ?? "no request sent yet";
-
-  const reuseFace: TicketFace = {
-    ...base("reuse"),
-    title: "RESET LINK",
-    prompt: !snap || reuseP.length >= 2 ? null : reuseP.length === 0 ? "PUSH UP INTO THE SLOT" : "SAME LINK: PUSH IT AGAIN",
-    conditions: "single use",
-    uses: uses(reuseP),
-    spots: 2,
-    proven: fReuse?.verdict === "proven",
-    needs: shortNeed(fReuse),
-    voided: reuseP.length === 2 && !reuseP[1].loggedIn,
-  };
-  const oldFace: TicketFace = {
-    ...base("old"),
-    title: "OLD LINK",
-    prompt: snap && oldP.length === 0 ? "PUSH THE OLD LINK IN" : null,
-    conditions: "sent first",
-    uses: uses(oldP),
-    spots: 1,
-    proven: fOld?.verdict === "proven",
-    needs: shortNeed(fOld),
-    voided: oldP.length === 1 && !oldP[0].loggedIn,
-  };
-  const newerFace: TicketFace = {
-    ...base("newer"),
-    title: "NEW LINK",
-    prompt: null,
-    conditions: "sent second",
-    uses: [],
-    spots: 1,
-    proven: false,
-    needs: null,
-    voided: false,
-  };
-
-  const reuseLabel = !snap
-    ? "Reset link, being issued"
-    : `Reset link ${reuseFace.serial}. ${
-        reuseP.length === 0
-          ? "Not used yet. Press or drag it up to push it into the gate."
-          : reuseP.length === 1
-            ? "Used once, the gate opened. Push the same link through again."
-            : fReuse?.verdict === "proven"
-              ? "Used twice. The gate opened the second time. Proven."
-              : "The second use was refused. Void."
-      }`;
-  const oldLabel = !snap
-    ? "Older reset link, being issued"
-    : `Older reset link ${oldFace.serial}. ${
-        oldP.length === 0
-          ? "A newer link was sent after it. Press or drag it up to push the older one into the gate."
-          : fOld?.verdict === "proven"
-            ? "The gate still opened. Proven."
-            : "It was refused. Void."
-      }`;
-
-  const tried = t?.tried ?? 0;
-  const proved = t?.proven ?? 0;
-  const dropped = t?.dropped ?? 0;
-  const plateText = (
-    <p className="plate">
-      Demo app. No real email is sent.
-    </p>
-  );
-  const plate = (
-    <>
-      {plateText}
-      <a className="report" href="#report">
-        Report
-      </a>
-      <button type="button" className="fresh" onClick={fresh} aria-disabled={busy}>
-        New link
-      </button>
-    </>
-  );
-  const nextLane =
-    lane === 0 && reuseP.length >= 2 ? 1 : lane === 1 && oldP.length >= 1 ? 2 : null;
 
   return (
     <main>
-      <div className="scene" id="scene">
-        <header className="board" ref={boardRef}>
-          <div className="board-words">
-            <p className="brand">
-              <b>Second Click</b>
-              <span>Tests password reset links for security holes.</span>
-            </p>
-            <h1>
-              <span>Push the same reset link</span> <span>through twice.</span>
-            </h1>
-            <p className="hook">
-              If it opens twice, that is a hole.{" "}
-              {opening === "run"
-                ? ""
-                : opening === "done" && reuseP.length === 1
-                  ? "Press the ticket to try again."
-                  : opening === "done"
-                    ? ""
-                    : ""}
-            </p>
-          </div>
-          <div className="board-side">
-            <p className="counts" aria-label={`${tried} tried, ${proved} proved, ${dropped} dropped`}>
-              <span>
-                <b>{tried}</b> tried
-              </span>
-              <span>
-                <b className={proved > 0 ? "red" : undefined}>{proved}</b> proved
-              </span>
-              <span>
-                <b>{dropped}</b> dropped
-              </span>
-            </p>
-            <div className="board-tools">
-              <button type="button" className="speaker" role="switch" aria-checked={soundOn} onClick={toggleSound} aria-label="Sound">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3 9h4l6-5v16l-6-5H3z" fill="currentColor" />
-                  {soundOn ? (
-                    <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" />
-                  ) : (
-                    <path d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" strokeWidth="2" />
-                  )}
-                </svg>
-                <span>{soundOn ? "on" : "off"}</span>
-              </button>
-            </div>
+      <div className="scene" ref={scene}>
+        <header className="board">
+          <p className="brand">Second Click</p>
+          <nav aria-label="Settings">
+            <button type="button" className="speaker" role="switch" aria-checked={soundOn} onClick={toggleSound} aria-label="Sound">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 9h4l6-5v16l-6-5H3z" fill="currentColor" />
+                <path
+                  d={soundOn ? "M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" : "M16 9l6 6M22 9l-6 6"}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                />
+              </svg>
+            </button>
+          </nav>
+          <div className="sign" aria-live="polite">
+            <h1>{title}</h1>
+            <p>{notice ?? line}</p>
           </div>
         </header>
 
-        <div className="yard">
-        <div className="plate-wide">{plateText}</div>
-        <nav className="lanes-nav" aria-label="The three tests">
-          {TABS.map((name, i) => (
-            <button
-              key={name}
-              type="button"
-              className={nextLane === i ? "ready" : undefined}
-              aria-current={lane === i ? "step" : undefined}
-              aria-label={`Test ${i + 1} of 3: ${LANES[i]}`}
-              onClick={() => goLane(i)}
-            >
-              <b>{i + 1}</b>
-              <span>{name}</span>
-            </button>
-          ))}
-        </nav>
-        <div className="lanes" ref={trackRef} onScroll={onTrackScroll}>
-          <Gate
-            ref={gate1}
-            n={1}
-            sign="Same link, twice"
-            rule={{ head: "OWASP rule", text: "Links must be \u201cinvalidated after they have been used.\u201d", href: OWASP }}
-            wire={wireFor("link-reuse")}
-            lever={{
-              label: "Cancel links after use",
-              on: !flaws.allowLinkReuse,
-              disabled: busy,
-              onChange: (on) => flip("allowLinkReuse", !on),
-            }}
-            face={reuseFace}
-            issueId={snap?.id ?? null}
-            usesLeft={snap ? 2 - reuseP.length : 0}
-            nextHole={reuseP.filter((p) => p.loggedIn).length >= 1 ? 1 : 0}
-            lines={linesFor("link-reuse")}
-            chads={reuseP.filter((p) => p.loggedIn).map((p) => p.wrong)}
-            label={reuseLabel}
-            onPass={pass("reuse")}
-            sound={sound}
-          >
-            {plate}
-          </Gate>
-          <Gate
-            ref={gate2}
-            n={2}
-            sign="Old link after a new one"
-            rule={{ head: "Rule", text: "A new link must cancel the old one." }}
-            wire={wireFor("old-link-after-new")}
-            lever={{
-              label: "Cancel old links",
-              on: !flaws.allowOldLinkAfterNew,
-              disabled: busy,
-              onChange: (on) => flip("allowOldLinkAfterNew", !on),
-            }}
-            face={oldFace}
-            behind={newerFace}
-            issueId={snap?.id ?? null}
-            usesLeft={snap ? 1 - oldP.length : 0}
-            nextHole={0}
-            lines={linesFor("old-link-after-new")}
-            chads={oldP.filter((p) => p.loggedIn).map((p) => p.wrong)}
-            label={oldLabel}
-            onPass={pass("old")}
-            sound={sound}
-          >
-            {plate}
-          </Gate>
+        {lane === 2 ? (
           <Enquiry
+            {...common}
             ref={win}
-            rule={{
-              head: "OWASP rule",
-              text: "\u201cReturn a consistent message for both existent and non-existent accounts.\u201d",
-              href: OWASP,
-            }}
-            wire={wireFor("account-existence")}
-            lever={{
-              label: "Same answer for all",
-              on: !flaws.discloseAccountExistence,
-              disabled: busy,
-              onChange: (on) => flip("discloseAccountExistence", !on),
-            }}
-            issueId={snap?.id ?? null}
-            known={tk("reuse")?.email ?? "proven.user@example.com"}
+            known={snap?.tickets[0].email ?? "proven.user@example.com"}
             unknown={snap?.enquiry?.unknown.email ?? "no.such.user@example.com"}
             enquiry={snap?.enquiry ?? null}
-            finding={fAsk}
-            lines={linesFor("account-existence").filter((l) => !/^(PROVEN|DROPPED|NOT TESTED)/.test(l))}
+            finding={finding(2)}
             onAsk={ask}
             onProbe={probe}
-          >
-            {plate}
-          </Enquiry>
-        </div>
-        </div>
-        <p className="sr" role="status">
-          {lastLine}
-        </p>
-      </div>
-
-      <section className="manual" id="report">
-        <div className="manual-top">
-          <h2>Report</h2>
-          <p className="counts-plain">
-            {tried} tried, {proved} proved, {dropped} dropped
-          </p>
-          <button type="button" className="run" onClick={runAll} aria-disabled={busy || !snap}>
-            Run all three checks
-          </button>
-        </div>
-        <p className="key">
-          Proved: the push that should have been refused opened the gate and logged in. Dropped: the app refused it,
-          so it is left out of the report. On arrival the page makes the first push of test 1 and runs tests 2 and 3
-          itself. Each is a real request to the practice app, shown on the gate as POST /api/counter and its status. {allFixed ? "All three levers are on: a clean run reads 0 proved." : ""}
-        </p>
-
-        {snap && snap.findings.length > 0 ? (
-          <table>
-            <thead>
-              <tr>
-                <th>Check</th>
-                <th>Verdict</th>
-                <th>Attacker needs first</th>
-              </tr>
-            </thead>
-            <tbody>
-              {snap.findings.map((f) => (
-                <tr key={f.check}>
-                  <td>
-                    {CHECK_TITLES[f.check]}
-                    <div className="because">{f.because}</div>
-                  </td>
-                  <td>
-                    <span className={`badge ${f.verdict}`}>{f.verdict.replace("-", " ")}</span>
-                  </td>
-                  <td>{f.attackerNeeds}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          />
         ) : (
-          <p className="empty">No check has finished yet. Push a link through a gate above.</p>
+          <Gate
+            {...common}
+            key={lane}
+            ref={gate}
+            n={lane + 1}
+            face={lane === 0 ? face("reuse", "Reset link", 2) : face("old", "Old link", 1)}
+            behind={lane === 1 ? { title: "New link", serial: serial("newer"), uses: [], spots: 1, stamp: null } : undefined}
+            usesLeft={snap ? CHECKS[lane].steps.length - mine.length : 0}
+            nextHole={lane === 1 || accepted.length > 0 ? 1 : 0}
+            chads={accepted.map((p) => p.wrong)}
+            label={ticketLabel}
+            onPass={pass(lane === 0 ? "reuse" : "old")}
+            sound={sound}
+          />
         )}
 
+        <div className="issuer">
+          <button type="button" className="push" onClick={() => !held && act.go()} aria-disabled={held}>
+            {act.label}
+          </button>
+          <p className="plate">Demo app. No real email is sent.</p>
+        </div>
+      </div>
+
+      <section className="manual" ref={results} tabIndex={-1} aria-labelledby="results">
+        <h2 id="results">Results</h2>
+        <p className="counts">
+          {tried} tried, {proven} proven, {dropped} dropped
+        </p>
+
+        <table>
+          <thead className="sr">
+            <tr>
+              <th scope="col">Check</th>
+              <th scope="col">Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CHECKS.map((c, i) => {
+              const f = finding(i);
+              return (
+                <tr key={c.id}>
+                  <td>
+                    <button type="button" className="go" onClick={() => openCheck(i)}>
+                      {c.name}
+                    </button>
+                    {f && <p>{f.because}</p>}
+                    {f?.verdict === "proven" && <p>Attacker needs first: {f.attackerNeeds}</p>}
+                  </td>
+                  <td>{f ? <span className={`badge ${f.verdict}`}>{f.verdict.replace("-", " ")}</span> : "not tried"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <div className="again">
+          <button type="button" className="run" onClick={runAll} aria-disabled={held || !snap}>
+            Run all three checks
+          </button>
+          <button type="button" className="go" onClick={startOver}>
+            Start over
+          </button>
+        </div>
+
         <details>
-          <summary>Log of this run</summary>
+          <summary>Request log</summary>
           <ol className="log">
             {log.map((l, i) => (
-              <li key={i} className={/^(PROVEN|DROPPED|NOT TESTED)/.test(l.text) ? "verdict-line" : undefined}>
-                {l.text}
-              </li>
+              <li key={i}>{l.text}</li>
+            ))}
+          </ol>
+          <p>Requests this page sent, with the status that came back:</p>
+          <ol className="log">
+            {wire.map((w, i) => (
+              <li key={i}>{w}</li>
             ))}
           </ol>
         </details>
 
         <details>
-          <summary>The levers are the fix</summary>
+          <summary>How it works</summary>
           <p>
-            Each lever is a switch on the practice app. Lever off, the app has that hole. Lever on stands in for the
-            three line fix: cancel links after use, cancel old links when a new one is sent, give every address the
-            same answer. The practice app starts with the second one already on, so a first run shows one dropped
-            check. Pulling a lever changes the app, so new links are issued and the counts start again.
+            Second Click tests password reset links for three known mistakes. Each push is a real request to the demo
+            app, a small practice app built into this page. Nothing here is a recording.
           </p>
-          <p>The practice app is a test target bundled with the tool and labelled as one.</p>
-        </details>
-
-        <details>
-          <summary>What counts as proven</summary>
+          <h3>Proven and dropped</h3>
           <p>
-            A reset link is good for one ride. A finding is marked PROVEN only when a login succeeds with a
-            password set through a link that should be dead. Everything short of that login is dropped and never
-            counted. Each proven row says what an attacker would need first.
+            A link check is proven only when a login succeeds with a password set through a link that should be dead.
+            Anything short of that login is dropped and never counted as a hole.
           </p>
           <p>
-            The forgot page check is proven when an address with an account and one without get a different status, a
+            The forgot page check is proven when an email with an account and one without get a different status, a
             different message, or answers at least 500 ms apart.
           </p>
+          <p>A black hole in the ticket is a use the app should allow. A red one is a login that should have failed.</p>
+          <h3>The fix</h3>
           <p>
-            On this page the practice app runs in memory and hands each link straight to the checker. No mail is sent
-            or received here. A black hole is a use the app should allow. A red hole is a second login that worked.
-            The addresses printed on the links are made up. An address you type in test 3 is sent to
-            the practice app once and is not kept.
+            Each lever is a switch on the demo app that stands in for the real fix: cancel a link after use, cancel
+            old links when a new one is sent, give every email the same answer. The second one starts switched on. Pulling
+            a lever issues new links and runs the finished checks again.
           </p>
-        </details>
-
-        <details>
-          <summary>Testing your own app</summary>
+          <h3>The rules</h3>
           <p>
-            Second Click only tests an app you own. A run is refused unless the app serves a matching token file at{" "}
-            <code>/.well-known/second-click.txt</code>.
+            Check 1: links must be &ldquo;invalidated after they have been used.&rdquo; Check 3: &ldquo;Return a
+            consistent message for both existent and non-existent accounts.&rdquo; Both are quoted from OWASP. Check 2 is
+            our own rule: a new link must cancel the old one.
           </p>
+          <h3>The demo app</h3>
           <p>
-            The email reset path against your own real app needs an Agentboxd inbox and its wait call. It is not wired
-            yet, so this page says not connected and has no box to paste a URL into.
+            It runs in memory and hands each link straight to the checker, so no mail is sent or received. The two
+            addresses are made up. An email you type is sent to the demo app once and is not kept.
           </p>
-          {status && (
-            <ul className="status">
-              <StatusRow on={status.agentboxd.connected} name="Agentboxd" what={status.agentboxd.label} />
-              <StatusRow on={status.anthropic.connected} name="Claude" what={status.anthropic.label} />
-            </ul>
-          )}
-          <p>The gates above use neither: they drive a bundled practice target directly, so the live link always works.</p>
-        </details>
-
-        <details>
-          <summary>Sources</summary>
+          <h3>Sources</h3>
           <ul className="sources">
-            <li>
-              The rules on cabinets 1 and 3, in their own words (the rule on cabinet 2 is ours):{" "}
-              <a href={OWASP} target="_blank" rel="noopener noreferrer">
-                OWASP Forgot Password Cheat Sheet
-              </a>
-            </li>
-            <li>
-              Card shape, 57.2 by 31, each one numbered:{" "}
-              <a href="https://en.wikipedia.org/wiki/Edmondson_railway_ticket" target="_blank" rel="noopener noreferrer">
-                Edmondson railway ticket, Wikipedia
-              </a>
-            </li>
-            <li>
-              The gate&apos;s order of work, slot, belt, flaps, bin:{" "}
-              <a href="https://en.wikipedia.org/wiki/Automated_fare_collection" target="_blank" rel="noopener noreferrer">
-                Automated fare collection, Wikipedia
-              </a>
-            </li>
-            <li>
-              A refused ticket closes the gate with a warning sound:{" "}
-              <a
-                href="https://www2.city.kyoto.lg.jp/kotsu/webguide/en/tika/pop_ticket_gate_note.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Kyoto Municipal Subway, ticket gate notice
-              </a>
-            </li>
-            <li>
-              The die and the round sight opening:{" "}
-              <a href="https://patents.google.com/patent/US736116A/en" target="_blank" rel="noopener noreferrer">
-                US patent 736,116, Conductor&apos;s punch, 1903
-              </a>
-            </li>
-            <li>The gate, cards and sounds are drawn and made for this page. Type: Overpass and Overpass Mono.</li>
+            <Source href={OWASP}>OWASP Forgot Password Cheat Sheet</Source>
+            <Source href="https://en.wikipedia.org/wiki/Edmondson_railway_ticket">Ticket shape: Edmondson railway ticket, Wikipedia</Source>
+            <Source href="https://en.wikipedia.org/wiki/Automated_fare_collection">Gate order: Automated fare collection, Wikipedia</Source>
+            <Source href="https://www2.city.kyoto.lg.jp/kotsu/webguide/en/tika/pop_ticket_gate_note.html">
+              Refused tickets: Kyoto Municipal Subway notice
+            </Source>
+            <Source href="https://patents.google.com/patent/US736116A/en">Punch: US patent 736,116, 1903</Source>
           </ul>
+          <p>The gate, tickets and sounds are made for this page. Type: Overpass and Overpass Mono.</p>
+          <button type="button" className="go" onClick={() => glide(scene.current)}>
+            Back to the gate
+          </button>
         </details>
       </section>
     </main>
   );
 }
 
-function StatusRow({ on, name, what }: { on: boolean; name: string; what: string }) {
+function Source({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <li>
-      <strong>{name}</strong>: not connected, key {on ? "set" : "not set"}. For {what}.
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
     </li>
   );
-}
-
-function clock(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }

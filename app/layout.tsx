@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/overpass";
 import "@fontsource/overpass-mono/400.css";
-import "@fontsource/overpass-mono/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

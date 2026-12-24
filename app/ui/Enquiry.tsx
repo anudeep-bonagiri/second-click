@@ -1,48 +1,59 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Enquiry as EnquiryRecord } from "../../lib/counter";
 import type { Finding } from "../../lib/findings";
-import { Display, Lever, RulePlate, type Rule } from "./Gate";
+import { CheckNumber, Lever, type LeverProps } from "./Gate";
 import { prefersStill, sleep } from "./sound";
 
 export interface EnquiryHandle {
-  push(quick?: boolean): Promise<void>;
+  push(): Promise<void>;
+}
+
+export interface Reply {
+  email: string;
+  status: number;
+  bodyText: string;
 }
 
 interface Props {
-  rule: Rule;
-  wire: string;
-  lever: { label: string; on: boolean; disabled: boolean; onChange(on: boolean): void };
+  lever: LeverProps | null;
   issueId: string | null;
   known: string;
   unknown: string;
   enquiry: EnquiryRecord | null;
   finding: Finding | null;
-  lines: string[];
-  onAsk(): Promise<boolean>;
-  onProbe(email: string): Promise<{ email: string; status: number; bodyText: string } | null>;
-  children?: ReactNode;
+  onAsk(): Promise<unknown>;
+  onProbe(email: string): Promise<Reply | null>;
+  onMoving(moving: boolean): void;
 }
 
-// Lane 3 is the staffed window beside the gates. Two slips go under the glass,
-// one for an address with an account and one without, and the words that
-// differ in the two answers are underlined.
+// Check 3 is the staffed window beside the gates. Two slips go under the glass,
+// one for an address with an account and one without, and the words that differ
+// in the two answers are underlined. After that a blank slip takes any address.
 export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, ref) {
-  const { rule, wire, lever, issueId, known, unknown, enquiry: e, finding, lines, onAsk, onProbe, children } = props;
+  const { lever, issueId, known, unknown, enquiry: e, finding, onAsk, onProbe, onMoving } = props;
   const [going, setGoing] = useState(false);
   const [own, setOwn] = useState("");
-  const [reply, setReply] = useState<{ email: string; status: number; bodyText: string } | null>(null);
-  const [ownNote, setOwnNote] = useState<string | null>(null);
+  const [reply, setReply] = useState<Reply | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const busy = useRef(false);
 
-  async function push(quick = false) {
+  // The answer belongs to the app as it was. A pulled lever clears it.
+  useEffect(() => {
+    setReply(null);
+    setNote(null);
+  }, [issueId]);
+
+  async function push() {
     if (busy.current || e || !issueId) return;
     busy.current = true;
+    onMoving(true);
     setGoing(true);
-    await sleep(quick || prefersStill() ? 0 : 300);
+    await sleep(prefersStill() ? 0 : 300);
     await onAsk();
     setGoing(false);
+    onMoving(false);
     busy.current = false;
   }
   useImperativeHandle(ref, () => ({ push }));
@@ -51,13 +62,13 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
     ev.preventDefault();
     const email = own.trim();
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
-      setOwnNote("Type an address with an @ in it.");
+      setNote("Type an address with an @ in it.");
       return;
     }
-    setOwnNote(null);
+    setNote(null);
     const r = await onProbe(email);
     if (r) setReply(r);
-    else setOwnNote("The practice app did not answer.");
+    else setNote("The demo app did not answer. Try again.");
   }
 
   const [knownOnly, unknownOnly] = e ? differing(e.known.bodyText, e.unknown.bodyText) : [new Set<string>(), new Set<string>()];
@@ -65,22 +76,14 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
   const proven = finding?.verdict === "proven";
 
   return (
-    <section className="lane win lane-3" aria-label="Lane 3. Does the forgot page reveal which emails have accounts">
-      <p className="hang">
-        <b>3</b> Which emails exist
-      </p>
-
+    <section className="lane win" aria-label="Check 3 of 3">
       <div className="gateline">
         <div className="cab left">
-          <span className="num" aria-hidden="true">
-            3
-          </span>
-          <RulePlate {...rule} />
-          <Lever {...lever} />
+          <CheckNumber n={3} />
+          {lever && <Lever {...lever} />}
         </div>
 
-        <div className="cab right booth">
-          <Display lines={lines.slice(-1)} wire={wire} />
+        <div className="cab right">
           <div className="glass">
             {e ? (
               <>
@@ -88,24 +91,27 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
                 <Answer head="No account" status={e.unknown.status} body={e.unknown.bodyText} marked={unknownOnly} statusDiffers={statusDiffers} />
               </>
             ) : (
-              <p className="glass-rest">Nothing asked yet. Push the two emails under the glass.</p>
+              <>
+                <i className="tray" />
+                <i className="tray" />
+              </>
             )}
           </div>
-          {finding && (
-            <p className={`verdict${proven ? " proven" : ""}`}>
-              {proven ? (
-                <>
-                  <b>PROVEN</b> Attacker needs: {finding.attackerNeeds}
-                </>
-              ) : (
-                <>
-                  <b>{finding.verdict === "dropped" ? "DROPPED" : "NOT TESTED"}</b> Both get the same answer. Left out of the report
-                </>
-              )}
-            </p>
+          {finding ? (
+            <p className={`stamp${proven ? " proven" : ""}`}>{proven ? "Proven" : "Same answer"}</p>
+          ) : (
+            <>
+              <div className="slot" />
+              <i className="arrow" />
+            </>
           )}
-          <form className="own" onSubmit={submit}>
-            <label htmlFor="own-address">Ask about any email</label>
+        </div>
+      </div>
+
+      <div className="handclip">
+        {e ? (
+          <form className="own" onSubmit={submit} noValidate>
+            <label htmlFor="own-address">Try any email</label>
             <div>
               <input
                 id="own-address"
@@ -117,52 +123,35 @@ export const Enquiry = forwardRef<EnquiryHandle, Props>(function Enquiry(props, 
                 maxLength={120}
                 onChange={(ev) => setOwn(ev.target.value)}
               />
-              <button type="submit" disabled={!issueId}>
-                Ask
-              </button>
+              <button type="submit">Ask</button>
             </div>
-            <p role="status">
-              {ownNote ?? (reply ? `${reply.status} ${reply.bodyText}` : "\u00a0")}
-            </p>
+            <p role="status">{note ?? (reply ? `${reply.status} ${reply.bodyText}` : "")}</p>
           </form>
-          <div className="slot" aria-hidden="true" />
-        </div>
+        ) : (
+          <button
+            type="button"
+            className={`slips${going ? " going" : ""}`}
+            onClick={() => push()}
+            aria-label="Two emails, one with an account and one without. Press to ask the forgot page about both."
+          >
+            <Slip head="Has an account" email={known} />
+            <Slip head="No account" email={unknown} />
+          </button>
+        )}
       </div>
-
-      <div className="handclip">
-        <button
-          type="button"
-          className={`slips${going ? " going" : ""}`}
-          onClick={() => push()}
-          aria-disabled={!!e || !issueId}
-          aria-label={
-            e
-              ? `Forgot page answers. With an account: ${e.known.status}, ${e.known.bodyText} Without: ${e.unknown.status}, ${e.unknown.bodyText}`
-              : "Two emails, one test address with an account and one without. Press to ask the forgot page about both."
-          }
-        >
-          <Slip head="Has an account" email={known} status={e?.known.status ?? null} differs={statusDiffers} />
-          <Slip head="No account" email={unknown} status={e?.unknown.status ?? null} differs={statusDiffers} />
-        </button>
-      </div>
-
-      <div className="issuer">{children}</div>
     </section>
   );
 });
 
-function Slip({ head, email, status, differs }: { head: string; email: string; status: number | null; differs: boolean }) {
+function Slip({ head, email }: { head: string; email: string }) {
   const [name, host] = email.split("@");
   return (
     <span className="slip">
-      <b>EMAIL</b>
-      <span>{head}</span>
-      <span className="addr">
+      <b>{head}</b>
+      <span>
         {name}
         <wbr />@{host}
       </span>
-      <span>made up</span>
-      <span className="came">{status === null ? <><i className="touch">tap</i><i className="mouse">click</i> to ask</> : <>answer <b className={differs ? "tell" : undefined}>{status}</b></>}</span>
     </span>
   );
 }
@@ -182,13 +171,15 @@ function Answer({
 }) {
   return (
     <p className="answer">
-      <span className="answer-head">{head}</span>
-      <b className={statusDiffers ? "tell" : undefined}>{status}</b>{" "}
-      {body.split(/\s+/).map((w, i) => (
-        <span key={i}>
-          <span className={marked.has(w.toLowerCase()) ? "tell" : undefined}>{w}</span>{" "}
-        </span>
-      ))}
+      <span>{head}</span>
+      <b className={statusDiffers ? "tell" : undefined}>{status}</b>
+      <span>
+        {body.split(/\s+/).map((w, i) => (
+          <span key={i}>
+            <span className={marked.has(w.toLowerCase()) ? "tell" : undefined}>{w}</span>{" "}
+          </span>
+        ))}
+      </span>
     </p>
   );
 }

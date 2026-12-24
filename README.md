@@ -8,7 +8,8 @@ You paste the URL of an app you own and place a token file on it to prove it is 
 
 - The checks and the proven rule, as plain TypeScript. Covered by tests.
 - A practice target bundled with the tool, with a switch for each flaw. Turn a switch on to stand in for the fix and push a new link through. It starts with two holes open and one closed, so a first run shows both outcomes.
-- The gate screen: each reset link is a card you drag or tap into a station gate. Every push is one real request to the practice target, and the gate shows the request and its status. On arrival the page makes the first push itself and runs the other two tests, so it opens on 2 tried, 1 proved, 1 dropped. The second push is yours: if the gate opens for the same link again, the link comes back marked PROVEN with what an attacker needs. A refused link comes back VOID and is dropped, which means left out of the report. Below it: the counts, the results table and the log.
+- The gate screen, one check at a time. Each reset link is a ticket you drag into a station gate, or push with the one button under it. Every push is one real request to the practice target. If the gate opens for the same link again, the ticket comes back marked Proven and the fix lever appears on the cabinet. With the lever on, a new link is refused the second time and the check is dropped, which means it is not counted as a hole. The button then moves on to check 2 and check 3, where you can also ask about any email you type.
+- Below the gate: the results table with what an attacker needs first, a run of all three checks in a row, the request log, and a closed section with the rules and sources.
 - An ownership gate: a run is refused unless the target serves a matching token at `/.well-known/second-click.txt`.
 
 Run it:
@@ -26,7 +27,7 @@ npm test             # 30 tests for the core logic and the HTTP runner
 
 ## Not wired yet
 
-The email reset path against your own real app needs an Agentboxd inbox and its wait call. That turns on once `AGENTBOXD_API_KEY` is set; until then the screen says "not connected" and the report runs against the bundled practice target only. The spike that proves the live mechanic:
+The page cannot test your own app yet. It has no box to paste a URL into and runs against the bundled practice target only. Testing a real app needs an Agentboxd inbox and its wait call, plus the step where Claude finds the sign-up and forgot-password forms. Neither is built into the page. The spike that proves the live mechanic, once `AGENTBOXD_API_KEY` is set:
 
 ```
 npm run spike        # creates a real inbox, waits for mail; prints what is missing if no key
