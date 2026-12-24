@@ -8,7 +8,7 @@ You paste the URL of an app you own and place a token file on it to prove it is 
 
 - The checks and the proven rule, as plain TypeScript. Covered by tests.
 - A practice target bundled with the tool, with a switch for each flaw. Turn a switch off to stand in for the fix and rerun.
-- The report screen: a live log, a results table, and the top line (tried, proved, dropped).
+- The report screen: each reset link drawn as a ticket you can tap, a live log, a results table, and the top line (tried, proved, dropped).
 - An ownership gate: a run is refused unless the target serves a matching token at `/.well-known/second-click.txt`.
 
 Run it:
@@ -17,7 +17,7 @@ Run it:
 npm install
 npm run build
 npm run start        # open the printed URL, press Run
-npm test             # 21 tests for the core logic
+npm test             # 25 tests for the core logic
 ```
 
 ## Not wired yet
