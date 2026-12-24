@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot, TicketId, Punch as PunchRecord } from "../lib/counter";
-import type { Finding } from "../lib/findings";
+import { SAY, type Finding } from "../lib/findings";
 import type { Flaws } from "../lib/practiceApp";
 import type { TicketFace } from "./ui/Ticket";
 import { Gate, type GateHandle, type LeverProps, type PassResult } from "./ui/Gate";
@@ -54,7 +54,7 @@ const SILENT = "The demo app did not answer. Nothing was tried.";
 function board(lane: number, stage: Stage, pulled: boolean): [string, string] {
   if (lane === 0) {
     if (stage === "proven") return ["The gate opened twice for one link.", "Both logins worked, so this hole is proven."];
-    if (stage === "dropped") return ["The second push was refused.", "The fix works. No hole, so this check is dropped."];
+    if (stage === "dropped") return ["The second push was refused.", "The fix works. No hole found."];
     return [
       pulled ? "Push the new link through twice." : "Push the same password reset link through twice.",
       stage === "once"
@@ -66,11 +66,11 @@ function board(lane: number, stage: Stage, pulled: boolean): [string, string] {
   }
   if (lane === 1) {
     if (stage === "proven") return ["The old link still opened the gate.", "A login worked through it, so this hole is proven."];
-    if (stage === "dropped") return ["The old link was refused.", "The newer link cancelled it. No hole, so this check is dropped."];
-    return ["Push the older of two reset links.", "The newer link should have cancelled it."];
+    if (stage === "dropped") return ["The old link was refused.", "It died with the newer one. No hole found."];
+    return ["The newer link was used. Push the older one.", "It should be dead by now."];
   }
   if (stage === "proven") return ["The forgot page gives people away.", "The two answers differ, so this hole is proven."];
-  if (stage === "dropped") return ["Both emails get the same answer.", "The fix works. No hole, so this check is dropped."];
+  if (stage === "dropped") return ["Both emails get the same answer.", "The fix works. No hole found."];
   return [
     "Ask the forgot page about two emails.",
     pulled ? "The fix is on: every email gets the same answer." : "Different answers tell a stranger who has an account.",
@@ -85,6 +85,8 @@ async function call(body: unknown): Promise<{ status: number; data: any }> {
   });
   return { status: res.status, data: await res.json().catch(() => null) };
 }
+
+const finding0 = (snap: Counter | null, i: number) => snap?.findings.find((f) => f.check === CHECKS[i].id) ?? null;
 
 const glide = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth" });
 
@@ -209,8 +211,21 @@ export default function Page() {
       return answer as Reply;
     });
 
+  // A verdict stays up for a moment before the button turns into the next step, so a fast click cannot skip it.
+  const [reading, setReading] = useState(false);
+  const verdict = finding0(snap, lane)?.verdict;
+  useEffect(() => {
+    if (!verdict) return;
+    setReading(true);
+    const t = setTimeout(() => setReading(false), 1200);
+    return () => {
+      clearTimeout(t);
+      setReading(false);
+    };
+  }, [verdict, lane, snap?.id]);
+
   const held = busy || moving || running;
-  const finding = (i: number) => snap?.findings.find((f) => f.check === CHECKS[i].id) ?? null;
+  const finding = (i: number) => finding0(snap, i);
 
   // Pull a lever. The practice app changed, so new links are issued, and the
   // checks already finished are run again on it.
@@ -287,7 +302,6 @@ export default function Page() {
   const punches = snap?.punches ?? [];
   const usesOf = (id: TicketId) => punches.filter((p) => p.ticket === id);
   const mine = usesOf(lane === 0 ? "reuse" : "old");
-  const verdict = finding(lane)?.verdict;
   const stage: Stage = verdict === "proven" ? "proven" : verdict ? "dropped" : lane === 0 && mine.length === 1 ? "once" : "start";
   const fixed = !flaws[CHECKS[lane].flaw];
   const [title, line] = board(lane, stage, fixed && levers[lane]);
@@ -381,7 +395,7 @@ export default function Page() {
             ref={gate}
             n={lane + 1}
             face={lane === 0 ? face("reuse", "Reset link", 2) : face("old", "Old link", 1)}
-            behind={lane === 1 ? { title: "New link", serial: serial("newer"), uses: [], spots: 1, stamp: null } : undefined}
+            behind={lane === 1 ? { title: "New link", serial: serial("newer"), uses: usesOf("newer"), spots: 1, stamp: null } : undefined}
             usesLeft={snap ? CHECKS[lane].steps.length - mine.length : 0}
             nextHole={lane === 1 || accepted.length > 0 ? 1 : 0}
             label={ticketLabel}
@@ -391,17 +405,17 @@ export default function Page() {
         )}
 
         <div className="issuer">
-          <button type="button" className="push" onClick={() => !held && act.go()} aria-disabled={held}>
+          <button type="button" className="push" onClick={() => !held && !reading && act.go()} aria-disabled={held || reading}>
             {act.label}
           </button>
-          <p className="plate">Demo app. No real email sent.</p>
+          <p className="plate">Demo app, no real email. <a href="#yours">Test your own app</a></p>
         </div>
       </div>
 
       <section className="manual" ref={results} tabIndex={-1} aria-labelledby="results">
         <h2 id="results">Results</h2>
         <p className="counts">
-          {tried} tried, {proven} proven, {dropped} dropped
+          {tried} tried: {proven} proven, {dropped} no hole found
         </p>
 
         <table>
@@ -423,7 +437,7 @@ export default function Page() {
                     {f && <p>{f.because}</p>}
                     {f?.verdict === "proven" && <p>Attacker needs first: {f.attackerNeeds}</p>}
                   </td>
-                  <td>{f ? <span className={`badge ${f.verdict}`}>{f.verdict.replace("-", " ")}</span> : "not tried"}</td>
+                  <td>{f ? <span className={`badge ${f.verdict}`}>{SAY[f.verdict]}</span> : "not tried"}</td>
                 </tr>
               );
             })}
@@ -439,7 +453,7 @@ export default function Page() {
           </button>
         </div>
 
-        <div className="yours">
+        <div className="yours" id="yours">
           <h3>Check your own app</h3>
           <p>One command runs the same three checks on the app on your computer, and only there.</p>
           <code>npm run check -- my-app.json</code>
@@ -469,10 +483,11 @@ export default function Page() {
             Second Click tests password reset links for three known mistakes. Each push is a real request to the demo
             app, a small practice app built into this page. Nothing here is a recording.
           </p>
-          <h3>Proven and dropped</h3>
+          <h3>Proven, no hole found, not tested</h3>
           <p>
             A link check is proven only when a login succeeds with a password set through a link that should be dead.
-            Anything short of that login is dropped and never counted as a hole.
+            Anything short of that login is not a hole. When a check could not really be made, say because no second mail
+            came, the command says not tested, and that is not a pass.
           </p>
           <p>
             The forgot page check is proven when an email with an account and one without get a different status, a
@@ -489,7 +504,8 @@ export default function Page() {
           <p>
             Check 1: links must be &ldquo;invalidated after they have been used.&rdquo; Check 3: &ldquo;Return a
             consistent message for both existent and non-existent accounts.&rdquo; Both are quoted from OWASP. Check 2 is
-            our own rule: a new link must cancel the old one.
+            the same idea with two links: once the newer one has been used, the older one must be dead. Many apps keep an
+            older link alive until then, and that is not counted.
           </p>
           <h3>The demo app</h3>
           <p>

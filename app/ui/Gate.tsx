@@ -63,6 +63,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
   const pos = useRef<Pos>({ x: 0, y: 0, r: 0 });
   const phase = useRef<"hand" | "drag" | "busy">("hand");
   const raf = useRef(0);
+  const ending = useRef<(() => void) | null>(null); // ends the glide in progress, so nobody waits for one that was cut short
   const shutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const drag = useRef({ id: -1, dx: 0, dy: 0, moved: 0, lastY: 0, lastT: 0, vy: 0 });
 
@@ -122,16 +123,34 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     apply();
   };
 
+  const stop = () => {
+    cancelAnimationFrame(raf.current);
+    ending.current?.();
+  };
+
   const tween = (to: Pos, ms: number, ease: (k: number) => number) =>
-    new Promise<void>((done) => {
-      cancelAnimationFrame(raf.current);
+    new Promise<void>((resolve) => {
+      stop();
       const from = { ...pos.current };
       if (ms <= 0 || prefersStill()) {
         pos.current = { ...to };
         apply();
-        done();
+        resolve();
         return;
       }
+      const done = () => {
+        clearTimeout(late);
+        if (ending.current === done) ending.current = null;
+        resolve();
+      };
+      ending.current = done;
+      // A hidden tab gets no frames. Arrive anyway.
+      const late = setTimeout(() => {
+        cancelAnimationFrame(raf.current);
+        pos.current = { ...to };
+        apply();
+        done();
+      }, ms + 400);
       const t0 = performance.now();
       const step = (t: number) => {
         const k = clamp((t - t0) / ms, 0, 1);
@@ -157,7 +176,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     document.fonts?.ready.then(() => measure()).catch(() => {});
     return () => {
       ro.disconnect();
-      cancelAnimationFrame(raf.current);
+      stop();
       if (shutTimer.current) clearTimeout(shutTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -250,6 +269,8 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
 
   useImperativeHandle(ref, () => ({
     feed: async () => {
+      // A new link may still be on its way out of the slot.
+      for (let i = 0; i < 20 && phase.current !== "hand"; i++) await sleep(60);
       if (phase.current === "hand") await feed(true);
     },
   }));
@@ -258,7 +279,7 @@ export const Gate = forwardRef<GateHandle, Props>(function Gate(props, ref) {
     const g = geo.current;
     if (!g || phase.current !== "hand" || live.current.usesLeft <= 0 || e.button > 0) return;
     const L = laneRef.current!.getBoundingClientRect();
-    cancelAnimationFrame(raf.current);
+    stop();
     phase.current = "drag";
     drag.current = {
       id: e.pointerId,

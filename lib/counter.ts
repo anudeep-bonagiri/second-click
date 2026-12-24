@@ -11,6 +11,7 @@ import {
   judgeExistence,
   tally,
   sortByExposure,
+  verdictLine,
   type Finding,
   type Tally,
   type LoginAttempt,
@@ -74,6 +75,7 @@ export class Counter {
   private enquiry: Enquiry | null = null;
   private found = new Map<Finding["check"], Finding>();
   private log: LogLine[] = [];
+  private newerLinkUse: LoginAttempt;
 
   constructor(private flaws: Flaws, seed = randomBytes(12).toString("hex"), issuedAt = new Date().toISOString()) {
     let n = 0;
@@ -96,6 +98,12 @@ export class Counter {
     ];
     this.say("link-reuse", `practice app issued reset link ${serialOf(reuse)}`);
     this.say("old-link-after-new", `practice app issued reset link ${serialOf(old)}, then a newer one, ${serialOf(newer)}`);
+    // The newer link is used first, as a person would. The older one should be dead after that.
+    const password = "newer-link-password";
+    const r = this.oldApp.reset(newer, password);
+    this.newerLinkUse = { password, loggedIn: this.oldApp.login(KNOWN, password).loggedIn };
+    this.punches.push({ ticket: "newer", use: 1, resetStatus: r.status, loggedIn: this.newerLinkUse.loggedIn, wrong: false });
+    this.say("old-link-after-new", "the newer link was used, password changed");
   }
 
   // Use a link: set a new password through it, then try to log in with that
@@ -129,13 +137,13 @@ export class Counter {
       const loggedIn = this.oldApp.login(KNOWN, password).loggedIn;
       const p: Punch = { ticket: id, use: 1, resetStatus: r.status, loggedIn, wrong: loggedIn };
       this.punches.push(p);
-      this.say("old-link-after-new", "the old link was used after the newer one");
+      this.say("old-link-after-new", "the older link was used after the newer one");
       this.say(
         "old-link-after-new",
-        loggedIn ? "logged in with a password set through the old link" : `old link refused, status ${r.status}, no login`,
+        loggedIn ? "logged in with a password set through the older link" : `older link refused, status ${r.status}, no login`,
       );
       this.judge(
-        judgeOldLink({ mailArrived: true, newerLinkRequested: true, oldLinkUse: { password, loggedIn } }),
+        judgeOldLink({ mailArrived: true, newerLink: "sent", newerLinkUse: this.newerLinkUse, oldLinkUse: { password, loggedIn } }),
       );
       return p;
     }
@@ -185,9 +193,7 @@ export class Counter {
 
   private judge(f: Finding) {
     this.found.set(f.check, f);
-    if (f.verdict === "proven") this.say(f.check, `PROVEN, attacker needs ${f.attackerNeeds}`);
-    else if (f.verdict === "dropped") this.say(f.check, `DROPPED, ${f.because}`);
-    else this.say(f.check, `NOT TESTED, ${f.because}`);
+    this.say(f.check, verdictLine(f));
   }
 
   private say(check: LogLine["check"], text: string) {

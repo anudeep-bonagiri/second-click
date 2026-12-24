@@ -15,6 +15,8 @@ import {
   judgeExistenceControlled,
   tally,
   sortByExposure,
+  untested,
+  verdictLine,
   type Finding,
   type Tally,
 } from "./findings.ts";
@@ -66,6 +68,9 @@ async function fetchOwnershipBody(origin: string): Promise<string | null> {
   }
 }
 
+// Long, with both cases, a digit and a sign, so an app with password rules takes them.
+export const PASSWORDS = { start: "Sc-start-4821-Kq", first: "Sc-first-5937-Wm", second: "Sc-second-6148-Zt", wrong: "Sc-wrong-7253-Hb" };
+
 // tag goes into the test addresses, so an app that keeps its accounts between
 // runs gets new ones each time.
 export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRunResult> {
@@ -88,71 +93,80 @@ export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRun
   const STRANGER = `nobody-here${tag}@sc.test`;
 
   const findings: Finding[] = [];
+  const add = (f: Finding) => {
+    say(f.check, verdictLine(f));
+    findings.push(f);
+  };
+  const NO_ACCOUNT = "the test account could not be signed up and logged in";
+  // Every check starts from an account that exists. A sign-up that failed quietly
+  // would make every later answer look like a refusal.
+  const account = async (email: string): Promise<boolean> => {
+    await adapter.signup(email, PASSWORDS.start);
+    const ok = await adapter.login(email, PASSWORDS.start);
+    say("setup", ok ? "signed up a test account and logged in" : NO_ACCOUNT);
+    return ok;
+  };
+  // Set a password through a link, then see whether it logs in.
+  const use = async (email: string, token: string, password: string) => {
+    await adapter.reset(token, password);
+    return { password, loggedIn: await adapter.login(email, password) };
+  };
 
   // Check 1: the same link used again.
-  {
-    await adapter.signup(REUSE, "start-password");
-    say("setup", "signed up a test account on the target");
+  if (!(await account(REUSE))) add(untested("link-reuse", NO_ACCOUNT));
+  else {
     const f = await adapter.forgot(REUSE);
     say("link-reuse", f.token ? "reset mail received" : "no reset token was caught");
     const uses = [] as { password: string; loggedIn: boolean }[];
+    let stillIn: boolean | undefined;
     if (f.token) {
-      await adapter.reset(f.token, "second-password");
-      const first = await adapter.login(REUSE, "second-password");
-      uses.push({ password: "second-password", loggedIn: first });
-      say("link-reuse", "link used, password changed");
-      await adapter.reset(f.token, "third-password");
-      const again = await adapter.login(REUSE, "third-password");
-      uses.push({ password: "third-password", loggedIn: again });
-      say("link-reuse", "same link used again");
-      if (again) say("link-reuse", "logged in with the second password set on the reused link");
+      uses.push(await use(REUSE, f.token, PASSWORDS.first));
+      say("link-reuse", uses[0].loggedIn ? "link used, password changed" : "link used, but the new password did not log in");
+      if (uses[0].loggedIn) {
+        uses.push(await use(REUSE, f.token, PASSWORDS.second));
+        say("link-reuse", "same link used again");
+        if (uses[1].loggedIn) say("link-reuse", "logged in with the second password set on the reused link");
+        else stillIn = await adapter.login(REUSE, PASSWORDS.first);
+      }
     }
-    const finding = judgeLinkReuse({ mailArrived: !!f.token, uses });
-    say("link-reuse", verdictLine(finding));
-    findings.push(finding);
+    add(judgeLinkReuse({ mailArrived: !!f.token, uses, stillIn }));
   }
 
-  // Check 2: an old link used after a newer one was sent.
-  {
-    await adapter.signup(OLD, "start-password");
-    const old = await adapter.forgot(OLD); // link 1
+  // Check 2: an older link, after the newer one has been used.
+  if (!(await account(OLD))) add(untested("old-link-after-new", NO_ACCOUNT));
+  else {
+    const old = await adapter.forgot(OLD);
     say("old-link-after-new", old.token ? "reset mail received (first link)" : "no reset token was caught");
-    await adapter.forgot(OLD); // link 2, newer
-    say("old-link-after-new", "a newer reset was requested");
-    let loggedIn = false;
-    if (old.token) {
-      await adapter.reset(old.token, "old-link-password");
-      loggedIn = await adapter.login(OLD, "old-link-password");
-      say("old-link-after-new", "the old link was used after the newer one");
-      if (loggedIn) say("old-link-after-new", "logged in with a password set through the old link");
+    const newer = old.token ? await adapter.forgot(OLD) : null;
+    const newerLink = !newer?.token ? "none" : newer.token === old.token ? "same" : "sent";
+    if (newer) say("old-link-after-new", { none: "no second mail came", same: "the second mail held the same link", sent: "a newer link arrived" }[newerLink]);
+    let newerLinkUse = { password: PASSWORDS.first, loggedIn: false };
+    let oldLinkUse = { password: PASSWORDS.second, loggedIn: false };
+    let stillIn: boolean | undefined;
+    if (old.token && newer?.token && newerLink === "sent") {
+      newerLinkUse = await use(OLD, newer.token, PASSWORDS.first);
+      say("old-link-after-new", newerLinkUse.loggedIn ? "the newer link was used, password changed" : "the newer link was used, but the new password did not log in");
+      if (newerLinkUse.loggedIn) {
+        oldLinkUse = await use(OLD, old.token, PASSWORDS.second);
+        say("old-link-after-new", "the older link was used after that");
+        if (oldLinkUse.loggedIn) say("old-link-after-new", "logged in with a password set through the older link");
+        else stillIn = await adapter.login(OLD, PASSWORDS.first);
+      }
     }
-    const finding = judgeOldLink({
-      mailArrived: !!old.token,
-      newerLinkRequested: true,
-      oldLinkUse: { password: "old-link-password", loggedIn },
-    });
-    say("old-link-after-new", verdictLine(finding));
-    findings.push(finding);
+    add(judgeOldLink({ mailArrived: !!old.token, newerLink, newerLinkUse, oldLinkUse, stillIn }));
   }
 
   // Check 3: a page that reveals which emails have accounts.
-  {
-    await adapter.signup(KNOWN, "start-password");
+  if (!(await account(KNOWN))) add(untested("account-existence", NO_ACCOUNT));
+  else {
     const known = await adapter.forgot(KNOWN, false);
     const unknown = await adapter.forgot(UNKNOWN, false);
     const stranger = await adapter.forgot(STRANGER, false);
-    say("account-existence", "asked the forgot page about a known address and two unknown ones");
-    const finding = judgeExistenceControlled({ known, unknown, stranger });
-    say("account-existence", verdictLine(finding));
-    findings.push(finding);
+    const knownAgain = await adapter.forgot(KNOWN, false);
+    say("account-existence", "asked the forgot page about a known address, two unknown ones, and the known one again");
+    add(judgeExistenceControlled({ known, unknown, stranger, knownAgain }));
   }
 
   const sorted = sortByExposure(findings);
   return { target: adapter.name, origin: adapter.origin, gate, findings: sorted, tally: tally(sorted), log };
-}
-
-function verdictLine(f: Finding): string {
-  if (f.verdict === "proven") return `PROVEN, attacker needs ${f.attackerNeeds}`;
-  if (f.verdict === "dropped") return `DROPPED, ${f.because}`;
-  return `NOT TESTED, ${f.because}`;
 }

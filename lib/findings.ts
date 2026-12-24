@@ -28,13 +28,22 @@ export interface LinkReuseObservations {
   // One entry per time the same link was used, in order. The first use is the
   // legitimate one; every later use should have been refused.
   uses: LoginAttempt[];
+  // After the last use, does the first use's password still log in? When neither
+  // password works, the run cannot tell a refused link from a broken login.
+  stillIn?: boolean;
 }
 
 export interface OldLinkObservations {
   mailArrived: boolean;
-  newerLinkRequested: boolean; // a second reset was requested after the first
+  // What came back when a second reset was asked for. An app may send one mail a
+  // minute ("none") or send the same unused link again ("same"). Neither is a
+  // hole, and in both cases there is no older link to try.
+  newerLink: "sent" | "none" | "same";
+  // The newer link is used first, as a person would. Then the older one is tried.
+  newerLinkUse: LoginAttempt;
   // The login attempt made with the password set through the OLD link.
   oldLinkUse: LoginAttempt;
+  stillIn?: boolean; // the newer link's password still logs in afterwards
 }
 
 export interface ExistenceObservations {
@@ -62,7 +71,7 @@ export interface Finding {
 
 const NEEDS: Record<CheckId, string> = {
   "link-reuse": "one old link",
-  "old-link-after-new": "one old link, captured before a newer reset was sent",
+  "old-link-after-new": "one old link, from before the newer one",
   "account-existence": "nothing",
 };
 
@@ -71,7 +80,10 @@ const NEEDS: Record<CheckId, string> = {
 // DROPPED, never counted.
 export function judgeLinkReuse(o: LinkReuseObservations): Finding {
   if (!o.mailArrived) {
-    return not(o, "link-reuse", "mail never arrived, so the link was never tested");
+    return untested("link-reuse", "mail never arrived, so the link was never tested");
+  }
+  if (o.uses[0] && !o.uses[0].loggedIn) {
+    return untested("link-reuse", "the link did not set a working password the first time, so a second use shows nothing. Check reset in your file");
   }
   // Uses after the first are the reuse. A proven reuse needs a later use whose
   // password actually logged in.
@@ -86,36 +98,48 @@ export function judgeLinkReuse(o: LinkReuseObservations): Finding {
     };
   }
   if (reuse.length === 0) {
-    return not(o, "link-reuse", "the link was only used once, so reuse was not tested");
+    return untested("link-reuse", "the link was only used once, so reuse was not tested");
+  }
+  if (o.stillIn === false) {
+    return untested("link-reuse", "after the second use no password logged in, so it is not clear what happened");
   }
   return {
     check: "link-reuse",
     verdict: "dropped",
     attackerNeeds: NEEDS["link-reuse"],
-    because: "the link was used again but no later login succeeded, so reuse is not proven",
+    because: "the second use set no working password",
   };
 }
 
 export function judgeOldLink(o: OldLinkObservations): Finding {
   if (!o.mailArrived) {
-    return notOld(o, "mail never arrived, so the old link was never tested");
+    return untested("old-link-after-new", "mail never arrived, so the old link was never tested");
   }
-  if (!o.newerLinkRequested) {
-    return notOld(o, "no newer reset was requested, so this path was not tested");
+  if (o.newerLink === "none") {
+    return untested("old-link-after-new", "no second mail came, so there was no older link to try");
+  }
+  if (o.newerLink === "same") {
+    return untested("old-link-after-new", "the app sent the same link again, so there was no older link to try");
+  }
+  if (!o.newerLinkUse.loggedIn) {
+    return untested("old-link-after-new", "the newer link did not set a working password, so trying the older one shows nothing. Check reset in your file");
   }
   if (o.oldLinkUse.loggedIn) {
     return {
       check: "old-link-after-new",
       verdict: "proven",
       attackerNeeds: NEEDS["old-link-after-new"],
-      because: "a newer reset was sent, yet a login succeeded with a password set through the old link",
+      because: "the newer link had been used, and a login still succeeded with a password set through the older one",
     };
+  }
+  if (o.stillIn === false) {
+    return untested("old-link-after-new", "after the older link was tried no password logged in, so it is not clear what happened");
   }
   return {
     check: "old-link-after-new",
     verdict: "dropped",
     attackerNeeds: NEEDS["old-link-after-new"],
-    because: "the old link did not produce a working login after a newer reset was sent",
+    because: "once the newer link was used, the older one set no working password",
   };
 }
 
@@ -151,32 +175,44 @@ export function judgeExistence(o: ExistenceObservations): Finding {
 // The same check with a control, for an app this tool has never seen. A second
 // address without an account is asked too. Two strangers must get the same
 // answer; if they do not, the page changes every time and the comparison shows
-// nothing. An app that has started refusing requests shows nothing either.
-export function judgeExistenceControlled(o: ExistenceObservations & { stranger: ResponseShape }): Finding {
-  const untested = (because: string): Finding => ({
-    check: "account-existence",
-    verdict: "not-tested",
-    attackerNeeds: NEEDS["account-existence"],
-    because,
-  });
-  if ([o.known, o.unknown, o.stranger].some((r) => r.status === 429)) {
-    return untested("the app limited how often it can be asked (status 429)");
+// nothing. The known address is asked again at the end and must still get its
+// first answer: an app that has started refusing requests, with any status,
+// shows nothing either.
+export function judgeExistenceControlled(o: ExistenceObservations & { stranger: ResponseShape; knownAgain: ResponseShape }): Finding {
+  const all = [o.known, o.unknown, o.stranger, o.knownAgain];
+  if (all.some((r) => r.status === 429)) {
+    return untested("account-existence", "the app limited how often it can be asked (status 429)");
   }
-  if (judgeExistence({ known: o.stranger, unknown: o.unknown }).verdict === "proven") {
-    return untested("two addresses with no account also got different answers, so the difference shows nothing");
+  const broken = all.find((r) => r.status >= 500);
+  if (broken) return untested("account-existence", `the forgot page failed with status ${broken.status}`);
+  if (!sameAnswer(o.known, o.knownAgain)) {
+    return untested("account-existence", "the same address got a different answer when asked again, so the difference shows nothing");
   }
-  return judgeExistence(o);
+  if (!sameAnswer(o.stranger, o.unknown)) {
+    return untested("account-existence", "two addresses with no account also got different answers, so the difference shows nothing");
+  }
+  // One slow answer proves nothing. The gap has to be there for both times each side was asked.
+  const gap = (slow: ResponseShape[], fast: ResponseShape[]) => Math.min(...slow.map((r) => r.ms)) - Math.max(...fast.map((r) => r.ms));
+  const [known, unknown] = [[o.known, o.knownAgain], [o.unknown, o.stranger]];
+  const ms = Math.max(0, gap(known, unknown), gap(unknown, known));
+  return judgeExistence({ known: { ...o.known, ms }, unknown: { ...o.unknown, ms: 0 } });
+}
+
+const sameAnswer = (a: ResponseShape, b: ResponseShape) => a.status === b.status && normalize(a.bodyText) === normalize(b.bodyText);
+
+// What a verdict is called on a screen. "Dropped" is the rule's own word for it.
+export const SAY: Record<Verdict, string> = { proven: "proven", dropped: "no hole found", "not-tested": "not tested" };
+
+export function verdictLine(f: Finding): string {
+  return f.verdict === "proven" ? `PROVEN, attacker needs ${f.attackerNeeds}` : `${SAY[f.verdict].toUpperCase()}, ${f.because}`;
 }
 
 function normalize(s: string): string {
   return s.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function not(o: LinkReuseObservations, check: CheckId, because: string): Finding {
+export function untested(check: CheckId, because: string): Finding {
   return { check, verdict: "not-tested", attackerNeeds: NEEDS[check], because };
-}
-function notOld(_o: OldLinkObservations, because: string): Finding {
-  return { check: "old-link-after-new", verdict: "not-tested", attackerNeeds: NEEDS["old-link-after-new"], because };
 }
 
 // The top-line numbers for the report. Not-tested never counts as tried.

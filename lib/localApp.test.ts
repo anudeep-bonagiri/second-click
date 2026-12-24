@@ -130,6 +130,79 @@ describe("a login rule that proves something", () => {
   });
 });
 
+// Apps that are right in ways the first version of this tool called holes, and
+// apps set up wrong in ways it called safe. Found by trying to break it.
+type Odd = "one mail a minute" | "resends the same link" | "older link lives until the password changes" | "refuses with 403" | "wants a digit" | "all three holes";
+async function oddApp(...odd: Odd[]) {
+  const is = (o: Odd) => odd.includes(o);
+  const users = new Map<string, string>();
+  const links = new Map<string, { email: string; dead: boolean }>();
+  const mailed = new Set<string>();
+  const holes = is("all three holes");
+  let asked = 0;
+  const origin: string = await serve(async (req, res) => {
+    if (req.url === TOKEN_PATH) return void res.end(makeToken(origin));
+    let data = "";
+    for await (const c of req) data += c;
+    const b = JSON.parse(data || "{}");
+    const say = (status: number, text = "ok") => void res.writeHead(status).end(text);
+    const weak = is("wants a digit") && !/\d/.test(b.password ?? "");
+    if (req.url === "/signup") return weak ? say(400) : (users.set(b.email, b.password), say(201));
+    if (req.url === "/login") return say(users.has(b.email) && users.get(b.email) === b.password ? 200 : 401);
+    if (req.url === "/forgot") {
+      if (is("refuses with 403") && ++asked > 4) return say(403, "Too many requests");
+      if (!users.has(b.email)) return holes ? say(404, "No account") : say(200, "Sent");
+      const open = [...links].filter(([, l]) => l.email === b.email && !l.dead);
+      if (is("one mail a minute") && mailed.has(b.email)) return say(200, "Sent");
+      mailed.add(b.email);
+      let token = is("resends the same link") ? open[0]?.[0] : undefined;
+      if (!token) {
+        if (!is("older link lives until the password changes") && !holes) for (const [, l] of open) l.dead = true;
+        links.set((token = `t${links.size}${Math.random().toString(36).slice(2)}`), { email: b.email, dead: false });
+      }
+      await appendFile(file, `${origin}/reset?token=${token}\n`);
+      return say(200, "Sent");
+    }
+    if (req.url === "/reset") {
+      const l = links.get(b.token);
+      if (!l || l.dead || weak) return say(400);
+      users.set(l.email, b.password);
+      if (!holes) for (const x of links.values()) if (x.email === l.email) x.dead = true;
+      return say(200);
+    }
+    say(404);
+  });
+  return origin;
+}
+const verdicts = async (c: LocalAppConfig) => {
+  const adapter = localAdapter(c, 150);
+  expect(await loginProblem(adapter)).toBeNull();
+  const r = await runHttp(adapter);
+  return Object.fromEntries(r.findings.map((f) => [f.check, f.verdict]));
+};
+
+describe("correct apps that are easy to accuse", () => {
+  it("never calls one of them a hole", async () => {
+    const none = { "link-reuse": "dropped", "account-existence": "dropped" };
+    expect(await verdicts(config(await oddApp("one mail a minute")))).toEqual({ ...none, "old-link-after-new": "not-tested" });
+    expect(await verdicts(config(await oddApp("resends the same link")))).toEqual({ ...none, "old-link-after-new": "not-tested" });
+    expect(await verdicts(config(await oddApp("older link lives until the password changes")))).toEqual({ ...none, "old-link-after-new": "dropped" });
+    expect((await verdicts(config(await oddApp("refuses with 403"))))["account-existence"]).toBe("not-tested");
+    expect(await verdicts(config(await oddApp("wants a digit")))).toEqual({ ...none, "old-link-after-new": "dropped" });
+  });
+});
+
+describe("a setup that is wrong", () => {
+  it("proves the holes when the setup is right, password rules and all", async () => {
+    expect(new Set(Object.values(await verdicts(config(await oddApp("all three holes", "wants a digit")))))).toEqual(new Set(["proven"]));
+  });
+
+  it("never gives the all clear when the reset path is wrong", async () => {
+    const v = await verdicts(config(await oddApp("all three holes"), { reset: { path: "/wrong", send: { token: "{token}", password: "{password}" } } }));
+    expect(v).toEqual({ "link-reuse": "not-tested", "old-link-after-new": "not-tested", "account-existence": "proven" });
+  });
+});
+
 // Another common shape: HTML forms, redirects after login, and a page that
 // repeats the address back.
 async function formApp(forgotPage: (email: string, n: number) => { status?: number; text: string }) {

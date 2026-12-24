@@ -1,9 +1,11 @@
 // npm run check -- my-app.json
-// Runs the three checks on an app on this computer. Ends with 0 when nothing
-// was proven, 1 when a hole was, and 2 when the checks could not run.
+// Runs the three checks on an app on this computer. Ends with 0 when all three
+// ran and found nothing, 1 when a hole was proven, and 2 when a check could not
+// run, because "not tested" is not a pass.
 
 import { readFile } from "node:fs/promises";
 import { runHttp } from "../lib/httpRun.ts";
+import { SAY } from "../lib/findings.ts";
 import { localAdapter, loginProblem, readConfig } from "../lib/localApp.ts";
 import { TOKEN_PATH, checkGate, makeToken } from "../lib/ownership.ts";
 
@@ -35,12 +37,12 @@ try {
 
   const { findings, tally } = await runHttp(app, tag);
   console.log(`${app.name} at ${app.origin}`);
-  console.log(`tried ${tally.tried} proven ${tally.proven} dropped ${tally.dropped}${tally.notTested ? ` not tested ${tally.notTested}` : ""}`);
+  console.log(`${tally.tried} tried: ${tally.proven} proven, ${tally.dropped} no hole found${tally.notTested ? `. ${tally.notTested} not tested, which is not a pass` : ""}`);
   for (const f of findings) {
-    console.log(`  ${NAMES[f.check]}: ${f.verdict.replace("-", " ")}. ${f.because}`);
+    console.log(`  ${NAMES[f.check]}: ${SAY[f.verdict]}. ${f.because}`);
     if (f.verdict === "proven") console.log(`    An attacker needs first: ${f.attackerNeeds}`);
   }
-  process.exitCode = tally.proven ? 1 : 0;
+  process.exitCode = tally.proven ? 1 : tally.notTested ? 2 : 0;
 } catch (e) {
   stop((e as Error).message);
 }

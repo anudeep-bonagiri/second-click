@@ -4,7 +4,7 @@
 // refused before anything is sent, and redirects are read, never followed.
 
 import { readFile } from "node:fs/promises";
-import type { TargetAdapter } from "./httpRun.ts";
+import { PASSWORDS, type TargetAdapter } from "./httpRun.ts";
 
 interface Call {
   path: string;
@@ -158,11 +158,11 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS): TargetAdapter
 // the login rule cannot tell those apart, a "proven" would mean nothing.
 export async function loginProblem(adapter: TargetAdapter, tag = ""): Promise<string | null> {
   const email = `control${tag}@sc.test`;
-  await adapter.signup(email, "right-password-1");
-  if (!(await adapter.login(email, "right-password-1"))) {
+  await adapter.signup(email, PASSWORDS.start);
+  if (!(await adapter.login(email, PASSWORDS.start))) {
     return 'A new account could not log in. Check signup, login and login "worked" in your file.';
   }
-  if (await adapter.login(email, "wrong-password-1")) {
+  if (await adapter.login(email, PASSWORDS.wrong)) {
     return 'A wrong password also counted as logged in. Make login "worked" stricter in your file.';
   }
   return null;

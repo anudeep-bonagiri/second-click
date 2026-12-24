@@ -540,6 +540,11 @@ button {
   line-height: 1.25;
 }
 
+.plate a {
+  color: inherit;
+  padding: 8px 0;
+}
+
 /* ---------- check 3: the enquiry window ---------- */
 
 .win .cab.right {

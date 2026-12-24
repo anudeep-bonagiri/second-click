@@ -14,6 +14,7 @@ import {
   judgeExistence,
   tally,
   sortByExposure,
+  verdictLine,
   type Finding,
   type Tally,
 } from "./findings";
@@ -65,26 +66,23 @@ export function runCore(flaws: Flaws): RunResult {
     findings.push(finding);
   }
 
-  // Check 2: an old link used after a newer one was sent.
+  // Check 2: an older link, after the newer one has been used.
   {
     const app2 = new PracticeApp(flaws);
     app2.signup(KNOWN, "start-password");
     const old = app2.forgot(KNOWN); // link 1
     say("old-link-after-new", "reset mail received (first link)");
-    app2.forgot(KNOWN); // link 2, newer
-    say("old-link-after-new", "a newer reset was requested");
-    let loggedIn = false;
-    if (old.token) {
-      app2.reset(old.token, "old-link-password");
-      loggedIn = app2.login(KNOWN, "old-link-password").loggedIn;
-      say("old-link-after-new", "the old link was used after the newer one");
-      if (loggedIn) say("old-link-after-new", "logged in with a password set through the old link");
-    }
-    const finding = judgeOldLink({
-      mailArrived: !!old.token,
-      newerLinkRequested: true,
-      oldLinkUse: { password: "old-link-password", loggedIn },
-    });
+    const newer = app2.forgot(KNOWN); // link 2, newer
+    const use = (token: string | null, password: string) => {
+      if (token) app2.reset(token, password);
+      return { password, loggedIn: app2.login(KNOWN, password).loggedIn };
+    };
+    const newerLinkUse = use(newer.token, "newer-link-password");
+    say("old-link-after-new", "a newer link was sent and used");
+    const oldLinkUse = use(old.token, "old-link-password");
+    say("old-link-after-new", "the older link was used after that");
+    if (oldLinkUse.loggedIn) say("old-link-after-new", "logged in with a password set through the older link");
+    const finding = judgeOldLink({ mailArrived: !!old.token, newerLink: newer.token ? "sent" : "none", newerLinkUse, oldLinkUse });
     say("old-link-after-new", verdictLine(finding));
     findings.push(finding);
   }
@@ -110,10 +108,4 @@ export function runCore(flaws: Flaws): RunResult {
 
   const sorted = sortByExposure(findings);
   return { findings: sorted, tally: tally(sorted), log };
-}
-
-function verdictLine(f: Finding): string {
-  if (f.verdict === "proven") return `PROVEN, attacker needs ${f.attackerNeeds}`;
-  if (f.verdict === "dropped") return `DROPPED, ${f.because}`;
-  return `NOT TESTED, ${f.because}`;
 }
