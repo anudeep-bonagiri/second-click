@@ -55,12 +55,12 @@ function board(lane: number, stage: Stage, pulled: boolean): [string, string] {
     if (stage === "proven") return ["The gate opened twice for one link.", "Both logins worked, so this hole is proven."];
     if (stage === "dropped") return ["The second push was refused.", "The fix works, so this check is dropped."];
     return [
-      pulled ? "Push the new link through twice." : "Push the same reset link through twice.",
+      pulled ? "Push the new link through twice." : "Push the same password reset link through twice.",
       stage === "once"
         ? "It opened, as it should the first time."
         : pulled
           ? "The fix is on: a link stops working once it is used."
-          : "If it opens twice, the app has a security hole.",
+          : "The gate should open once. If it opens again, that is a security hole.",
     ];
   }
   if (lane === 1) {
