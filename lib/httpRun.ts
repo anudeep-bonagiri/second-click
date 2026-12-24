@@ -12,7 +12,7 @@
 import {
   judgeLinkReuse,
   judgeOldLink,
-  judgeExistence,
+  judgeExistenceControlled,
   tally,
   sortByExposure,
   type Finding,
@@ -33,7 +33,8 @@ export interface TargetAdapter {
   name: string;
   origin: string; // e.g. http://127.0.0.1:4951
   signup(email: string, password: string): Promise<void>;
-  forgot(email: string): Promise<ForgotResult>;
+  // wantsMail is false when only the answer matters, so there is no mail to wait for.
+  forgot(email: string, wantsMail?: boolean): Promise<ForgotResult>;
   // Set a new password through a reset token. Errors are swallowed by the
   // caller's login check: what proves a dead link is a later login, not a 200.
   reset(token: string, newPassword: string): Promise<void>;
@@ -57,7 +58,7 @@ export interface HttpRunResult {
 // Fetch the token the target serves for the ownership gate, or null if missing.
 async function fetchOwnershipBody(origin: string): Promise<string | null> {
   try {
-    const res = await fetch(origin + TOKEN_PATH);
+    const res = await fetch(origin + TOKEN_PATH, { redirect: "manual" });
     if (!res.ok) return null;
     return (await res.text()).trim();
   } catch {
@@ -65,7 +66,9 @@ async function fetchOwnershipBody(origin: string): Promise<string | null> {
   }
 }
 
-export async function runHttp(adapter: TargetAdapter): Promise<HttpRunResult> {
+// tag goes into the test addresses, so an app that keeps its accounts between
+// runs gets new ones each time.
+export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRunResult> {
   const log: LogLine[] = [];
   const say = (check: LogLine["check"], text: string) => log.push({ check, text });
 
@@ -78,10 +81,11 @@ export async function runHttp(adapter: TargetAdapter): Promise<HttpRunResult> {
 
   // Distinct addresses per check so one running server stays isolated without
   // a restart. Each is signed up fresh on the target.
-  const REUSE = "reuse@sc.test";
-  const OLD = "oldlink@sc.test";
-  const KNOWN = "known@sc.test";
-  const UNKNOWN = "no-such-user@sc.test";
+  const REUSE = `reuse${tag}@sc.test`;
+  const OLD = `oldlink${tag}@sc.test`;
+  const KNOWN = `known${tag}@sc.test`;
+  const UNKNOWN = `no-such-user${tag}@sc.test`;
+  const STRANGER = `nobody-here${tag}@sc.test`;
 
   const findings: Finding[] = [];
 
@@ -134,13 +138,11 @@ export async function runHttp(adapter: TargetAdapter): Promise<HttpRunResult> {
   // Check 3: a page that reveals which emails have accounts.
   {
     await adapter.signup(KNOWN, "start-password");
-    const known = await adapter.forgot(KNOWN);
-    const unknown = await adapter.forgot(UNKNOWN);
-    say("account-existence", "asked the forgot page about a known and an unknown address");
-    const finding = judgeExistence({
-      known: { status: known.status, bodyText: known.bodyText, ms: known.ms },
-      unknown: { status: unknown.status, bodyText: unknown.bodyText, ms: unknown.ms },
-    });
+    const known = await adapter.forgot(KNOWN, false);
+    const unknown = await adapter.forgot(UNKNOWN, false);
+    const stranger = await adapter.forgot(STRANGER, false);
+    say("account-existence", "asked the forgot page about a known address and two unknown ones");
+    const finding = judgeExistenceControlled({ known, unknown, stranger });
     say("account-existence", verdictLine(finding));
     findings.push(finding);
   }

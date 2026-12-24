@@ -8,7 +8,9 @@
     "build": "next build",
     "start": "next start",
     "spike": "node spike/check-agentboxd.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "node scripts/check.ts",
+    "practice": "node scripts/practice.ts"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^5.3.1",

@@ -1,0 +1,169 @@
+// Points the three checks at an app on your own computer, from one small JSON
+// file that says where its forms post to and where its mail lands in
+// development. Every request goes to this computer: any other address is
+// refused before anything is sent, and redirects are read, never followed.
+
+import { readFile } from "node:fs/promises";
+import type { TargetAdapter } from "./httpRun.ts";
+
+interface Call {
+  path: string;
+  method?: string;
+  as?: "json" | "form";
+  // {email}, {password} and {token} are filled in.
+  send?: Record<string, unknown>;
+}
+
+export interface LocalAppConfig {
+  name?: string;
+  origin: string;
+  signup: Call;
+  forgot: Call;
+  reset: Call;
+  // What a login that worked looks like. Everything listed has to match.
+  login: Call & { worked: { status?: number; location?: string; bodyIncludes?: string } };
+  // Where the reset mail lands: a file the app prints it to, or Mailpit.
+  mail: { file: string } | { mailpit: string };
+  // Finds the reset token in the mail. The first group is the token.
+  link: string;
+}
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function localOrigin(address: string): string {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    throw new Error(`"${address}" is not a web address. Use something like http://localhost:3000.`);
+  }
+  if (!/^https?:$/.test(url.protocol) || !LOCAL.has(url.hostname)) {
+    throw new Error(`${address} is not on this computer. This command only checks an app running on localhost.`);
+  }
+  return url.origin;
+}
+
+export function readConfig(text: string): LocalAppConfig {
+  let c: LocalAppConfig;
+  try {
+    c = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`The file is not valid JSON: ${(e as Error).message}`);
+  }
+  const missing = (["origin", "signup", "forgot", "reset", "login", "mail", "link"] as const).filter((k) => !c[k]);
+  if (missing.length) throw new Error(`The file needs: ${missing.join(", ")}.`);
+  if (!c.login.worked || Object.keys(c.login.worked).length === 0) {
+    throw new Error('login needs "worked", for example { "status": 200 }, so a login that worked can be told from one that did not.');
+  }
+  for (const k of ["signup", "forgot", "reset", "login"] as const) {
+    if (!/^\/(?!\/)/.test(c[k].path ?? "")) throw new Error(`${k} needs a path that starts with one slash, like /login.`);
+  }
+  if ("mailpit" in c.mail) c.mail.mailpit = localOrigin(c.mail.mailpit);
+  c.origin = localOrigin(c.origin);
+  return c;
+}
+
+const WAIT_MS = 10_000;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS): TargetAdapter {
+  const link = new RegExp(c.link);
+
+  async function send(call: Call, values: Record<string, string>): Promise<Response> {
+    const fill = (t: string, enc = (v: string) => v) => t.replace(/\{(email|password|token)\}/g, (m, k) => (k in values ? enc(values[k]) : m));
+    const fields = Object.fromEntries(Object.entries(call.send ?? {}).map(([k, v]) => [k, typeof v === "string" ? fill(v) : v]));
+    const form = call.as === "form";
+    const method = call.method ?? "POST";
+    return fetch(c.origin + fill(call.path, encodeURIComponent), {
+      method,
+      redirect: "manual",
+      headers: { "content-type": form ? "application/x-www-form-urlencoded" : "application/json", origin: c.origin },
+      body: method === "GET" ? undefined : form ? new URLSearchParams(fields as Record<string, string>).toString() : JSON.stringify(fields),
+    });
+  }
+
+  const tokenIn = (text: string): string | null => {
+    const found = link.exec(text.replaceAll("&amp;", "&"))?.[1];
+    if (!found) return null;
+    try {
+      return decodeURIComponent(found);
+    } catch {
+      return found;
+    }
+  };
+
+  // Mail already there before the request does not count. The returned function
+  // reads only what is new.
+  async function mailbox(email: string): Promise<() => Promise<string | null>> {
+    if ("file" in c.mail) {
+      const { file } = c.mail;
+      const all = () => readFile(file, "utf8").catch(() => "");
+      const before = (await all()).length;
+      return async () => tokenIn((await all()).slice(before));
+    }
+    const { mailpit } = c.mail;
+    const list = async (): Promise<string[]> => {
+      const r = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+      if (!r.ok) throw new Error(`Mailpit at ${mailpit} answered ${r.status}.`);
+      return ((await r.json()).messages ?? []).map((m: { ID: string }) => m.ID);
+    };
+    const before = new Set(await list());
+    return async () => {
+      for (const id of await list()) {
+        if (before.has(id)) continue;
+        const m = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
+        const token = tokenIn(`${m.Text ?? ""}\n${m.HTML ?? ""}`);
+        if (token) return token;
+      }
+      return null;
+    };
+  }
+
+  return {
+    name: c.name ?? "Your app",
+    origin: c.origin,
+    async signup(email, password) {
+      await send(c.signup, { email, password });
+    },
+    async forgot(email, wantsMail = true) {
+      const read = wantsMail ? await mailbox(email) : null;
+      const t0 = performance.now();
+      const res = await send(c.forgot, { email });
+      const body = await res.text();
+      const ms = Math.round(performance.now() - t0);
+      let token: string | null = null;
+      if (read) {
+        for (const end = Date.now() + waitMs; !(token = await read()) && Date.now() < end; ) await pause(100);
+      }
+      // A page that repeats the address back is not giving anyone away.
+      return { status: res.status, bodyText: body.replaceAll(email, "{email}"), ms, token };
+    },
+    async reset(token, password) {
+      await send(c.reset, { token, password });
+    },
+    async login(email, password) {
+      const res = await send(c.login, { email, password });
+      const body = await res.text();
+      const w = c.login.worked;
+      return (
+        (w.status === undefined || res.status === w.status) &&
+        (w.location === undefined || (res.headers.get("location") ?? "").includes(w.location)) &&
+        (w.bodyIncludes === undefined || body.includes(w.bodyIncludes))
+      );
+    },
+  };
+}
+
+// Before any verdict: a new account, the right password, then a wrong one. If
+// the login rule cannot tell those apart, a "proven" would mean nothing.
+export async function loginProblem(adapter: TargetAdapter, tag = ""): Promise<string | null> {
+  const email = `control${tag}@sc.test`;
+  await adapter.signup(email, "right-password-1");
+  if (!(await adapter.login(email, "right-password-1"))) {
+    return 'A new account could not log in. Check signup, login and login "worked" in your file.';
+  }
+  if (await adapter.login(email, "wrong-password-1")) {
+    return 'A wrong password also counted as logged in. Make login "worked" stricter in your file.';
+  }
+  return null;
+}

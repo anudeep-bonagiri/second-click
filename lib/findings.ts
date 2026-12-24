@@ -148,6 +148,26 @@ export function judgeExistence(o: ExistenceObservations): Finding {
   };
 }
 
+// The same check with a control, for an app this tool has never seen. A second
+// address without an account is asked too. Two strangers must get the same
+// answer; if they do not, the page changes every time and the comparison shows
+// nothing. An app that has started refusing requests shows nothing either.
+export function judgeExistenceControlled(o: ExistenceObservations & { stranger: ResponseShape }): Finding {
+  const untested = (because: string): Finding => ({
+    check: "account-existence",
+    verdict: "not-tested",
+    attackerNeeds: NEEDS["account-existence"],
+    because,
+  });
+  if ([o.known, o.unknown, o.stranger].some((r) => r.status === 429)) {
+    return untested("the app limited how often it can be asked (status 429)");
+  }
+  if (judgeExistence({ known: o.stranger, unknown: o.unknown }).verdict === "proven") {
+    return untested("two addresses with no account also got different answers, so the difference shows nothing");
+  }
+  return judgeExistence(o);
+}
+
 function normalize(s: string): string {
   return s.replace(/\s+/g, " ").trim().toLowerCase();
 }
