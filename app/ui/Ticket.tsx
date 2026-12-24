@@ -1,104 +1,98 @@
-// One reset link drawn as a card ticket at 57 by 31. Flat shapes, one ink
-// weight. A hole is cut with an SVG mask and shows what lies under the card:
-// ink for a use that was allowed, red for a use that should have been refused.
+// One reset link drawn as a card ticket, 57.2 by 31. Everything printed on it
+// comes from the practice app's own answers: the serial is the first and last
+// four characters of the real token, each request line is a real use, and a
+// hole is there only because that use ended in a login.
 
-export const TICKET_W = 570;
+export const TICKET_W = 572;
 export const TICKET_H = 310;
-export const HOLE_R = 27;
-// Where the punch lands, in ticket units. The first use is nearest the edge.
+// Where the die lands, first use and second use. The right end goes into the gate first.
 export const HOLES = [
-  { x: 490, y: 112 },
-  { x: 414, y: 112 },
-];
-
-export interface Hole {
-  wrong: boolean;
-}
+  { x: 430, y: 72 },
+  { x: 506, y: 72 },
+] as const;
+export const HOLE_R = 27;
 
 export interface TicketFace {
-  uid: string;
+  title: string;
   serial: string | null;
   issued: string | null;
   email: string | null;
-  title: string;
-  rule: string[];
-  holes: Hole[];
-  // The word along the bottom edge: what to do next, or how it ended.
-  state: string;
+  conditions: string;
+  // One per use, in order: what the reset answered and whether the login worked.
+  uses: { status: number; loggedIn: boolean; wrong: boolean }[];
+  spots: 1 | 2;
   proven: boolean;
+  needs: string | null;
   voided: boolean;
-  // Show a faint ring where the next punch would land.
-  guide: number | null;
 }
 
-export function TicketArt(t: TicketFace) {
-  const maskId = `cut-${t.uid}`;
+const INK = "#14130F";
+const CARD = "#FBF8EE";
+const RED = "#D7191F";
+
+export function TicketArt(f: TicketFace) {
+  const holes = f.uses.filter((u) => u.loggedIn);
   return (
-    <svg
-      className="ticket-art"
-      viewBox={`0 0 ${TICKET_W} ${TICKET_H}`}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <mask id={maskId}>
-        <rect width={TICKET_W} height={TICKET_H} fill="#fff" />
-        {t.holes.map((_, i) => (
-          <circle key={i} cx={HOLES[i].x} cy={HOLES[i].y} r={HOLE_R} fill="#000" />
-        ))}
-      </mask>
+    <svg viewBox={`0 0 ${TICKET_W} ${TICKET_H}`} aria-hidden="true" focusable="false">
+      <rect x="2" y="2" width={TICKET_W - 4} height={TICKET_H - 4} fill={CARD} stroke={INK} strokeWidth="4" />
+      <line x1="372" y1="14" x2="372" y2="150" stroke={INK} strokeWidth="2" strokeDasharray="3 7" />
+      <text x="24" y="54" className="t-disp" fontSize="44" fill={INK}>
+        {f.title}
+      </text>
+      <text x="24" y="92" className="t-mono t-b" fontSize="28" fill={INK}>
+        No {f.serial ?? "…"}
+      </text>
+      <text x="24" y="126" className="t-mono" fontSize="26" fill={INK}>
+        issued {f.issued ?? "…"}
+      </text>
+      <text x="468" y="146" className="t-mono t-b" fontSize="26" fill={INK} textAnchor="middle">
+        {f.conditions}
+      </text>
+      <text x="24" y="178" className="t-mono" fontSize="25" fill={INK}>
+        made up: {f.email ?? ""}
+      </text>
 
-      {/* what shows through each hole */}
-      {t.holes.map((h, i) => (
-        <circle
-          key={i}
-          cx={HOLES[i].x}
-          cy={HOLES[i].y}
-          r={HOLE_R + 2}
-          className={h.wrong ? "through wrong" : "through"}
-        />
+      {Array.from({ length: f.spots }, (_, i) => {
+        const h = HOLES[i];
+        const hole = holes[i];
+        if (hole) return <circle key={i} cx={h.x} cy={h.y} r={HOLE_R} fill={hole.wrong ? RED : INK} />;
+        return (
+          <g key={i}>
+            <circle cx={h.x} cy={h.y} r={HOLE_R} fill="none" stroke={INK} strokeWidth="2" strokeDasharray="5 6" />
+            <text x={h.x} y={h.y + 9} className="t-mono" fontSize="26" fill={INK} textAnchor="middle">
+              {i + 1}
+            </text>
+          </g>
+        );
+      })}
+
+      <line x1="14" y1="192" x2={TICKET_W - 14} y2="192" stroke={INK} strokeWidth="2" />
+      {f.uses.map((u, i) => (
+        <text key={i} x="24" y={224 + i * 31} className="t-mono t-b" fontSize="26" fill={INK}>
+          {i + 1} reset {u.status} {u.loggedIn ? "signed in" : "refused"}
+        </text>
       ))}
-
-      <g mask={`url(#${maskId})`}>
-        <rect x="2.5" y="2.5" width={TICKET_W - 5} height={TICKET_H - 5} className="card" />
-        <line x1="72" y1="2.5" x2="72" y2={TICKET_H - 2.5} className="rule" />
-        <text className="stub" transform={`translate(48 ${TICKET_H / 2}) rotate(-90)`} textAnchor="middle">
-          RESET LINK
+      {f.uses.length === 0 && (
+        <text x="24" y="224" className="t-mono" fontSize="26" fill={INK}>
+          not used yet
         </text>
-
-        <text x="94" y="50" className="typed bold">
-          {t.serial ? `No ${t.serial}` : "No ...."}
-          <tspan className="typed" dx="14">
-            {t.issued ? `issued ${t.issued}` : "being issued"}
-          </tspan>
-        </text>
-        <text x="92" y="120" className="big">
-          {t.title}
-        </text>
-        <text x="94" y="160" className="typed">
-          {t.email ? `to ${t.email}` : ""}
-        </text>
-        {t.rule.map((line, i) => (
-          <text key={i} x="94" y={196 + i * 26} className="cond">
-            {line}
-          </text>
-        ))}
-        <text x="92" y="276" className={t.proven ? "state proven" : "state"}>
-          {t.state}
-        </text>
-      </g>
-
-      {/* hole edges, drawn over the cut so the outline stays hard */}
-      {t.holes.map((_, i) => (
-        <circle key={i} cx={HOLES[i].x} cy={HOLES[i].y} r={HOLE_R} className="edge" />
-      ))}
-      {t.guide !== null && (
-        <circle cx={HOLES[t.guide].x} cy={HOLES[t.guide].y} r={HOLE_R} className="guide" />
       )}
 
-      {t.voided && (
-        <g className="void">
-          <rect x="296" y="178" width="252" height="108" />
-          <text x="422" y="263" textAnchor="middle">
+      {f.proven && (
+        <g>
+          <rect x="14" y="264" width={TICKET_W - 28} height="36" fill={RED} />
+          <text x="24" y="292" className="t-disp" fontSize="32" fill="#fff">
+            PROVEN
+          </text>
+          <text x="166" y="291" className="t-mono t-b" fontSize="26" fill="#fff">
+            needs {f.needs}
+          </text>
+        </g>
+      )}
+      {f.voided && (
+        <g transform="rotate(-7 462 228)">
+          <rect x="386" y="200" width="152" height="60" fill={CARD} stroke={INK} strokeWidth="5" />
+          <text x="462" y="247" className="t-disp" fontSize="48" fill={INK} textAnchor="middle">
             VOID
           </text>
         </g>
