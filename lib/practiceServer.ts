@@ -1,7 +1,7 @@
 // The practice app as its own web server on this computer, so the check can be
 // tried on something that runs apart from it. It sends its reset mail to a file
-// or to Mailpit, the way an app does in development, and it serves the owner
-// file.
+// or to Mailpit, the way an app does in development, or out as real email, and
+// it serves the owner file.
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { appendFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { makeToken, TOKEN_PATH } from "./ownership.ts";
 export interface PracticeOptions {
   port: number;
   flaws: Flaws;
-  mail: { file: string } | { mailpit: string };
+  mail: { file: string } | { mailpit: string } | { send: (to: string, resetLink: string) => Promise<void> };
   ownerFile?: boolean;
 }
 
@@ -27,7 +27,7 @@ export async function startPractice(o: PracticeOptions): Promise<{ server: Serve
     if (req.url === "/signup") return say(app.signup(email, password).status, "Signed up");
     if (req.url === "/forgot") {
       const r = app.forgot(email);
-      if (r.token) await deliver(o.mail, email, `Set a new password: ${origin}/reset?token=${r.token}`);
+      if (r.token) await deliver(o.mail, email, `${origin}/reset?token=${r.token}`);
       return say(r.status, r.bodyText);
     }
     if (req.url === "/reset") return say(app.reset(token, password).status, "Done");
@@ -39,7 +39,11 @@ export async function startPractice(o: PracticeOptions): Promise<{ server: Serve
   return { server, origin };
 }
 
-async function deliver(mail: PracticeOptions["mail"], to: string, text: string) {
+async function deliver(mail: PracticeOptions["mail"], to: string, link: string) {
+  // Real email takes a second or two. The app answers without waiting for it,
+  // because a slow answer tells a stranger that the account exists.
+  if ("send" in mail) return void mail.send(to, link);
+  const text = `Set a new password: ${link}`;
   if ("file" in mail) return appendFile(mail.file, `To: ${to}\n${text}\n\n`);
   await fetch(`${mail.mailpit}/api/v1/send`, {
     method: "POST",
