@@ -47,6 +47,14 @@ const START: Flaws = { allowLinkReuse: true, allowOldLinkAfterNew: false, disclo
 
 const OWASP = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
 const REPO = "https://github.com/anudeep-bonagiri/second-click";
+// One mail from a recorded run on December 25, 2026, copied from docs/PROOF.md. The address and the token are cut short.
+const MAIL = [
+  ["To", "frpr…xni9@tmp.agentboxd.com"],
+  ["From", "Practice app <practice-app@anudeepb.tech>"],
+  ["Subject", "Second Click practice app: reset your password"],
+  ["Arrived", "1.8 seconds after the request"],
+  ["Link", "http://127.0.0.1:4310/reset?token=b34a…e3e4"],
+];
 const GONE = "The demo app restarted, so here is a new link.";
 const SILENT = "The demo app did not answer. Nothing was tried.";
 
@@ -461,6 +469,26 @@ export default function Page() {
           </button>
         </div>
 
+        <div className="yours mail">
+          <h3>The same check with real email</h3>
+          <p>
+            <b>Recorded run, December 25, 2026.</b>{" "}
+            The practice app mailed its reset link to a fresh Agentboxd inbox. The tool took the link out of that mail
+            and used it twice. The second login worked too, so the hole is proven.
+          </p>
+          <dl>
+            {MAIL.map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <a href={`${REPO}/blob/master/docs/PROOF.md`} target="_blank" rel="noopener noreferrer">
+            See the full log
+          </a>
+        </div>
+
         <div className="yours" id="yours">
           <h3>Check your own app</h3>
           <p>One command runs the same three checks on the app on your computer, and only there.</p>
@@ -489,7 +517,7 @@ export default function Page() {
           <summary>How it works</summary>
           <p>
             Second Click tests password reset links for three known mistakes. Each push is a real request to the demo
-            app, a small practice app built into this page. Nothing here is a recording.
+            app, a small practice app built into this page. The only recording is the real email run, and it says so.
           </p>
           <h3>Proven, no hole found, not tested</h3>
           <p>

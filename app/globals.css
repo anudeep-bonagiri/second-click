@@ -882,6 +882,36 @@ button {
   white-space: nowrap;
 }
 
+/* one real mail from a recorded run, laid out like the top of a letter */
+.manual .mail a {
+  display: block;
+  width: fit-content;
+  font-weight: 700;
+}
+
+.mail dl {
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.mail dl > div {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  padding: 4px 0;
+}
+
+.mail dt {
+  font-weight: 800;
+}
+
+.mail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .push[aria-disabled="true"],
 .run[aria-disabled="true"] {
   cursor: default;
