@@ -1,85 +1,40 @@
-// Spike: prove the core mechanic against the real Agentboxd API.
+// Spike: one real mail, from this computer to a new Agentboxd inbox and back
+// through the wait call. No mock, no sample.
 //
-// It creates a real temporary inbox, prints its real address, then waits for a
-// message to land in it. You trigger that message yourself (send a mail to the
-// printed address, or request a password reset on your own app to it). The wait
-// call is the mechanic the whole idea rests on. No mock, no sample.
+//   npm run spike -- reset@your-domain
 //
-// Reads AGENTBOXD_API_KEY from the environment. If it is missing, this prints
-// one plain line and exits non-zero. No key ever appears in the output.
+// The address is the one the mail is sent from. Reads AGENTBOXD_API_KEY from
+// .env.local or the environment, and never prints it.
 
-const BASE = "https://api.agentboxd.com/v1";
-const key = process.env.AGENTBOXD_API_KEY;
+import { Postbox } from "../lib/agentboxd.ts";
+import { resetSender } from "../lib/sendMail.ts";
 
-if (!key) {
-  console.error("AGENTBOXD_API_KEY is not set. Set it with: hack secret set AGENTBOXD_API_KEY, then hack secret env. Then run again.");
+const stop = (why) => {
+  console.error(why);
   process.exit(1);
+};
+try {
+  process.loadEnvFile(".env.local");
+} catch {}
+const key = process.env.AGENTBOXD_API_KEY;
+const from = process.argv[2];
+if (!key) stop("AGENTBOXD_API_KEY is not set. Put it in .env.local, then run again.");
+if (!from?.includes("@")) stop("Say which address to send from: npm run spike -- reset@your-domain");
+
+const box = await Postbox.open(["spike"], key).catch((e) => stop(e.message));
+try {
+  const address = box.address("spike");
+  const mail = await box.watch(address, (text) => /token=(\w+)/.exec(text)?.[1] ?? null);
+  const sent = Math.random().toString(16).slice(2).padEnd(12, "0");
+  await resetSender(from)(address, `http://127.0.0.1:4310/reset?token=${sent}`);
+  const got = await mail.next(60_000);
+  if (!got) console.log(`No mail to read after 60 seconds: ${(await mail.why()) ?? "it never arrived"}.`);
+  for (const m of box.mails) console.log(`Mail to ${m.to} came back ${m.seconds} seconds after it was sent\n  From: ${m.from}\n  Subject: ${m.subject}\n  Link: ${m.link}`);
+  if (got) console.log(`The token that came back is ${got === sent ? "the one that was sent" : "NOT the one that was sent"}.`);
+  process.exitCode = got === sent ? 0 : 1;
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
+} finally {
+  console.log(`Inboxes left behind: ${await box.close()}`);
 }
-
-const auth = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-
-async function main() {
-  const t0 = Date.now();
-
-  // 1. A real, receive-only inbox that wipes itself in 15 minutes.
-  const createRes = await fetch(`${BASE}/inboxes`, {
-    method: "POST",
-    headers: auth,
-    body: JSON.stringify({ ttl_seconds: 900 }),
-  });
-  if (!createRes.ok) {
-    console.error(`create inbox failed: HTTP ${createRes.status}. ${await short(createRes)}`);
-    process.exit(2);
-  }
-  const inbox = await createRes.json();
-  const id = inbox.id ?? inbox.data?.id;
-  const address = inbox.address ?? inbox.data?.address;
-  console.log(`inbox created: ${address}`);
-  console.log(`send any email to that address now (or request a password reset to it on your own app).`);
-
-  // 2. Record the time before the mail is triggered, then wait for it.
-  const since = new Date().toISOString();
-  const timeout = Number(process.env.SPIKE_TIMEOUT || 60);
-  console.log(`waiting up to ${timeout} s for mail to arrive...`);
-
-  const waitRes = await fetch(
-    `${BASE}/inboxes/${id}/messages/wait?since=${encodeURIComponent(since)}&timeout=${Math.min(timeout, 60)}`,
-    { headers: auth },
-  );
-  if (!waitRes.ok) {
-    console.error(`wait call failed: HTTP ${waitRes.status}. ${await short(waitRes)}`);
-    process.exit(3);
-  }
-  const waited = await waitRes.json();
-  const msg = waited.data ?? waited;
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-
-  if (!msg || (!msg.id && !msg.subject && !msg.from)) {
-    console.log(`no mail arrived within ${timeout} s (total ${secs} s). The inbox and wait call both work; nothing was sent to it.`);
-    // Not a failure of the tech: the address and wait call worked. Exit 0 so a
-    // key-present run with no mail is distinguishable from a broken call above.
-    process.exit(0);
-  }
-
-  console.log(`mail received after ${secs} s`);
-  console.log(`  from:    ${msg.from ?? "(none)"}`);
-  console.log(`  subject: ${msg.subject ?? "(none)"}`);
-
-  // 3. Clean up: wipe the inbox now instead of waiting for expiry.
-  await fetch(`${BASE}/inboxes/${id}`, { method: "DELETE", headers: auth }).catch(() => {});
-  process.exit(0);
-}
-
-async function short(res) {
-  try {
-    const t = await res.text();
-    return t.slice(0, 200);
-  } catch {
-    return "";
-  }
-}
-
-main().catch((e) => {
-  console.error(`spike error: ${e.message}`);
-  process.exit(4);
-});
