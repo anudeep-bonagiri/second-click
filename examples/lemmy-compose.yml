@@ -1,0 +1,55 @@
+# A local, throwaway Lemmy for Second Click to test, from the official images.
+# Own project name, own network, own volume, and every port bound to 127.0.0.1
+# only. Start it with examples/lemmy-up.sh, which sets LEMMY_VERSION.
+name: second-click-lemmy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lemmy
+      POSTGRES_PASSWORD: lemmy
+      POSTGRES_DB: lemmy
+    volumes:
+      - sc-lemmy-db:/var/lib/postgresql/data
+    networks: [sc-lemmy-net]
+    # No host port. Reached only inside this network and through `compose exec`.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemmy -d lemmy"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:48625:8025" # Mailpit HTTP API, for the command to read mail
+    networks: [sc-lemmy-net]
+
+  lemmy:
+    image: dessalines/lemmy:${LEMMY_VERSION:?set LEMMY_VERSION, e.g. 0.19.3}
+    environment:
+      RUST_LOG: "warn"
+    volumes:
+      - ./lemmy.hjson:/config/config.hjson:ro
+    ports:
+      - "127.0.0.1:48621:8536" # Lemmy API, sits behind the ownership proxy
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    # Lemmy panics if the database is not up the instant it starts, so also retry.
+    restart: on-failure
+    networks: [sc-lemmy-net]
+
+networks:
+  sc-lemmy-net:
+    name: second-click-lemmy-net
+
+volumes:
+  sc-lemmy-db:
+    name: second-click-lemmy-db

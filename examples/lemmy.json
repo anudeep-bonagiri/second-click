@@ -1,0 +1,21 @@
+{
+  "name": "Lemmy (local)",
+  "origin": "http://127.0.0.1:48620",
+  "signup": {
+    "path": "/api/v3/user/register",
+    "send": { "username": "{username}", "email": "{email}", "password": "{password}", "password_verify": "{password}", "show_nsfw": false }
+  },
+  "forgot": { "path": "/api/v3/user/password_reset", "send": { "email": "{email}" } },
+  "reset": {
+    "path": "/api/v3/user/password_change",
+    "send": { "token": "{token}", "password": "{password}", "password_verify": "{password}" }
+  },
+  "login": {
+    "path": "/api/v3/user/login",
+    "send": { "username_or_email": "{email}", "password": "{password}" },
+    "worked": { "status": 200, "bodyIncludes": "jwt" },
+    "retry": true
+  },
+  "mail": { "mailpit": "http://127.0.0.1:48625" },
+  "link": "password_change/([a-f0-9-]+)"
+}

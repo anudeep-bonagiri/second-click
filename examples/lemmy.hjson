@@ -1,0 +1,28 @@
+{
+  # Local-only Lemmy for Second Click to test against. Nothing here faces the
+  # public internet: the compose file binds every port to 127.0.0.1.
+  database: {
+    uri: "postgres://lemmy:lemmy@db:5432/lemmy"
+    pool_size: 5
+  }
+  # Any domain works; it only shows up inside the reset link, which we parse for
+  # the token. The instance is never federated or reachable from outside.
+  hostname: "sc.lemmy.test"
+  bind: "0.0.0.0"
+  port: 8536
+  tls_enabled: false
+  # Reset mail goes to Mailpit on the private compose network, never out.
+  email: {
+    smtp_server: "mailpit:1025"
+    smtp_from_address: "noreply@sc.lemmy.test"
+    tls_type: "none"
+  }
+  # Creates the admin and the site on first start. Registration is opened and the
+  # register rate limit is lifted afterwards by lemmy-up.sh (both live in the
+  # database, not here).
+  setup: {
+    admin_username: "scadmin"
+    admin_password: "second-click-admin"
+    site_name: "second-click-test"
+  }
+}
