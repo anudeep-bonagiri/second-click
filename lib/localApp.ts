@@ -4,13 +4,14 @@
 // refused before anything is sent, and redirects are read, never followed.
 
 import { readFile } from "node:fs/promises";
-import { PASSWORDS, type TargetAdapter } from "./httpRun.ts";
+import type { CheckId } from "./findings.ts";
+import { CHECKS, PASSWORDS, type TargetAdapter } from "./httpRun.ts";
 
 interface Call {
   path: string;
   method?: string;
   as?: "json" | "form";
-  // {email}, {password} and {token} are filled in.
+  // {email}, {password}, {token} and {username} are filled in.
   send?: Record<string, unknown>;
 }
 
@@ -21,11 +22,36 @@ export interface LocalAppConfig {
   forgot: Call;
   reset: Call;
   // What a login that worked looks like. Everything listed has to match.
-  login: Call & { worked: { status?: number; location?: string; bodyIncludes?: string } };
+  // `retry` tries a failed login once more after a short pause, for apps that
+  // refuse two logins in quick succession (a session-token clash or a throttle).
+  // It never rescues a wrong password: that fails both times.
+  login: Call & { worked: { status?: number; location?: string; bodyIncludes?: string }; retry?: boolean };
   // Where the reset mail lands: a file the app prints it to, or Mailpit.
   mail: { file: string } | { mailpit: string };
   // Finds the reset token in the mail. The first group is the token.
   link: string;
+}
+
+// What was typed after "npm run check --": the file, and with --only the checks
+// to run. A name that is not a check stops the run, so a typo is never a pass.
+export function readArgs(args: string[]): { file: string; only: CheckId[] } {
+  const usage = "npm run check -- my-app.json";
+  const files: string[] = [];
+  let names: string[] | null = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--only") names = (args[++i] ?? "").split(",");
+    else if (args[i].startsWith("--only=")) names = args[i].slice("--only=".length).split(",");
+    else if (args[i].startsWith("-")) throw new Error(`${args[i]} is not an option. Use ${usage}, with --only and a check if you want just that one.`);
+    else files.push(args[i]);
+  }
+  if (files.length !== 1) throw new Error(`Say which one file describes your app: ${usage}`);
+  if (!names) return { file: files[0], only: CHECKS };
+  const wanted = names.map((n) => n.trim()).filter(Boolean);
+  const unknown = wanted.filter((n) => !(CHECKS as string[]).includes(n));
+  if (!wanted.length || unknown.length) {
+    throw new Error(`${unknown.length ? `There is no check called ${unknown.join(", ")}.` : "--only needs the name of a check."} The checks are ${CHECKS.join(", ")}.`);
+  }
+  return { file: files[0], only: CHECKS.filter((c) => wanted.includes(c)) };
 }
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -41,6 +67,18 @@ export function localOrigin(address: string): string {
     throw new Error(`${address} is not on this computer. This command only checks an app running on localhost.`);
   }
   return url.origin;
+}
+
+// A login name derived from the email's local part, for apps that want a
+// username separate from the address (many sign-up forms do). Kept to
+// [a-z0-9_], 3 to 20 characters, so common username rules accept it, and the
+// same address always gives the same name so each account stays distinct. Used
+// to fill {username}; no app is named or special-cased.
+export function usernameFromEmail(email: string): string {
+  const local = (email.split("@")[0] || "user").toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+  const trimmed = local.replace(/^_+|_+$/g, "") || "user";
+  const name = trimmed.length < 3 ? `${trimmed}_sc` : trimmed;
+  return name.slice(0, 20);
 }
 
 export function readConfig(text: string): LocalAppConfig {
@@ -64,13 +102,19 @@ export function readConfig(text: string): LocalAppConfig {
 }
 
 const WAIT_MS = 10_000;
+// Long enough to land in a new wall-clock second, which is what clears a
+// same-second session-token clash on apps whose token is stamped per second.
+const RETRY_MS = 1_100;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS): TargetAdapter {
+export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETRY_MS): TargetAdapter {
   const link = new RegExp(c.link);
 
   async function send(call: Call, values: Record<string, string>): Promise<Response> {
-    const fill = (t: string, enc = (v: string) => v) => t.replace(/\{(email|password|token)\}/g, (m, k) => (k in values ? enc(values[k]) : m));
+    // {username} is derived from the address, so a form that needs a login name
+    // as well as an email is reached without naming any one app.
+    const full = "email" in values ? { ...values, username: usernameFromEmail(values.email) } : values;
+    const fill = (t: string, enc = (v: string) => v) => t.replace(/\{(email|password|token|username)\}/g, (m, k) => (k in full ? enc(full[k]) : m));
     const fields = Object.fromEntries(Object.entries(call.send ?? {}).map(([k, v]) => [k, typeof v === "string" ? fill(v) : v]));
     const form = call.as === "form";
     const method = call.method ?? "POST";
@@ -142,14 +186,20 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS): TargetAdapter
       await send(c.reset, { token, password });
     },
     async login(email, password) {
-      const res = await send(c.login, { email, password });
-      const body = await res.text();
       const w = c.login.worked;
-      return (
-        (w.status === undefined || res.status === w.status) &&
-        (w.location === undefined || (res.headers.get("location") ?? "").includes(w.location)) &&
-        (w.bodyIncludes === undefined || body.includes(w.bodyIncludes))
-      );
+      const attempt = async () => {
+        const res = await send(c.login, { email, password });
+        const body = await res.text();
+        return (
+          (w.status === undefined || res.status === w.status) &&
+          (w.location === undefined || (res.headers.get("location") ?? "").includes(w.location)) &&
+          (w.bodyIncludes === undefined || body.includes(w.bodyIncludes))
+        );
+      };
+      if (await attempt()) return true;
+      if (!c.login.retry) return false;
+      await pause(retryMs);
+      return attempt();
     },
   };
 }

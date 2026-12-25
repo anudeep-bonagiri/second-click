@@ -17,6 +17,7 @@ import {
   sortByExposure,
   untested,
   verdictLine,
+  type CheckId,
   type Finding,
   type Tally,
 } from "./findings.ts";
@@ -71,9 +72,12 @@ async function fetchOwnershipBody(origin: string): Promise<string | null> {
 // Long, with both cases, a digit and a sign, so an app with password rules takes them.
 export const PASSWORDS = { start: "Sc-start-4821-Kq", first: "Sc-first-5937-Wm", second: "Sc-second-6148-Zt", wrong: "Sc-wrong-7253-Hb" };
 
+export const CHECKS: CheckId[] = ["link-reuse", "old-link-after-new", "account-existence"];
+
 // tag goes into the test addresses, so an app that keeps its accounts between
-// runs gets new ones each time.
-export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRunResult> {
+// runs gets new ones each time. only lists the checks to run. A check that is
+// not on it makes no request and has no finding.
+export async function runHttp(adapter: TargetAdapter, tag = "", only: CheckId[] = CHECKS): Promise<HttpRunResult> {
   const log: LogLine[] = [];
   const say = (check: LogLine["check"], text: string) => log.push({ check, text });
 
@@ -113,7 +117,9 @@ export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRun
   };
 
   // Check 1: the same link used again.
-  if (!(await account(REUSE))) add(untested("link-reuse", NO_ACCOUNT));
+  if (!only.includes("link-reuse")) {
+    // not asked for
+  } else if (!(await account(REUSE))) add(untested("link-reuse", NO_ACCOUNT));
   else {
     const f = await adapter.forgot(REUSE);
     say("link-reuse", f.token ? "reset mail received" : "no reset token was caught");
@@ -133,7 +139,9 @@ export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRun
   }
 
   // Check 2: an older link, after the newer one has been used.
-  if (!(await account(OLD))) add(untested("old-link-after-new", NO_ACCOUNT));
+  if (!only.includes("old-link-after-new")) {
+    // not asked for
+  } else if (!(await account(OLD))) add(untested("old-link-after-new", NO_ACCOUNT));
   else {
     const old = await adapter.forgot(OLD);
     say("old-link-after-new", old.token ? "reset mail received (first link)" : "no reset token was caught");
@@ -157,7 +165,9 @@ export async function runHttp(adapter: TargetAdapter, tag = ""): Promise<HttpRun
   }
 
   // Check 3: a page that reveals which emails have accounts.
-  if (!(await account(KNOWN))) add(untested("account-existence", NO_ACCOUNT));
+  if (!only.includes("account-existence")) {
+    // not asked for
+  } else if (!(await account(KNOWN))) add(untested("account-existence", NO_ACCOUNT));
   else {
     const known = await adapter.forgot(KNOWN, false);
     const unknown = await adapter.forgot(UNKNOWN, false);

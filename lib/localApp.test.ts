@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { execFile } from "node:child_process";
 import { createServer, type RequestListener, type Server } from "node:http";
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHttp } from "./httpRun";
-import { localAdapter, localOrigin, loginProblem, readConfig, type LocalAppConfig } from "./localApp";
+import { CHECKS, runHttp } from "./httpRun";
+import { localAdapter, localOrigin, loginProblem, readArgs, readConfig, usernameFromEmail, type LocalAppConfig } from "./localApp";
 import { makeToken, TOKEN_PATH } from "./ownership";
 import { PracticeApp, SECURE, type Flaws } from "./practiceApp";
 import { startPractice } from "./practiceServer";
@@ -237,6 +238,147 @@ const check3 = async (c: LocalAppConfig) => {
   expect(await loginProblem(adapter)).toBeNull();
   return (await runHttp(adapter)).findings.find((f) => f.check === "account-existence")!;
 };
+
+describe("running only some of the checks", () => {
+  it("reads --only, one name or several, and runs all three without it", () => {
+    expect(readArgs(["a.json"])).toEqual({ file: "a.json", only: CHECKS });
+    expect(readArgs(["a.json", "--only", "link-reuse"])).toEqual({ file: "a.json", only: ["link-reuse"] });
+    expect(readArgs(["--only=account-existence, link-reuse", "a.json"]).only).toEqual(["link-reuse", "account-existence"]);
+  });
+
+  it("stops on a name that is not a check, no name, no file or another option", () => {
+    expect(() => readArgs(["a.json", "--only", "link-resue"])).toThrow(/no check called link-resue/);
+    expect(() => readArgs(["a.json", "--only", "link-reuse,nope"])).toThrow(/no check called nope/);
+    expect(() => readArgs(["a.json", "--only"])).toThrow(/needs the name/);
+    expect(() => readArgs(["--only", "link-reuse"])).toThrow(/which one file/);
+    expect(() => readArgs(["a.json", "--olny", "link-reuse"])).toThrow(/not an option/);
+  });
+
+  it("runs the named check and nothing else, with the owner file still needed", async () => {
+    const signedUp: string[] = [];
+    const watched = (origin: string) => {
+      const app = localAdapter(config(origin));
+      return { ...app, signup: (email: string, password: string) => (signedUp.push(email), app.signup(email, password)) };
+    };
+    for (const check of CHECKS) {
+      const r = await runHttp(watched(await practice(OPEN)), "", [check]);
+      expect(r.findings.map((f) => [f.check, f.verdict])).toEqual([[check, "proven"]]);
+      expect(r.tally).toMatchObject({ tried: 1, proven: 1, notTested: 0 });
+    }
+    expect(signedUp).toEqual(["reuse@sc.test", "oldlink@sc.test", "known@sc.test"]);
+    expect((await runHttp(watched(await practice(OPEN, false)), "", ["link-reuse"])).gate.allowed).toBe(false);
+  });
+
+  it("prints only the named check, and still stops when the login rule proves nothing", async () => {
+    const check = (body: object, ...more: string[]) =>
+      new Promise<{ code: number; out: string }>((done) => {
+        const at = join(dir, "app.json");
+        writeFile(at, JSON.stringify(body)).then(() =>
+          execFile(process.execPath, ["scripts/check.ts", at, ...more], (e, out) => done({ code: e ? Number(e.code) : 0, out })),
+        );
+      });
+    const open = config(await practice(OPEN));
+    const one = await check(open, "--only", "link-reuse");
+    expect(one.code).toBe(1);
+    expect(one.out).toContain("1 tried: 1 proven, 0 no hole found");
+    expect(one.out).toContain("Same link twice: proven");
+    expect(one.out).not.toMatch(/Old link|Which emails/);
+    const loose = await check({ ...open, login: { path: "/forgot", send: creds, worked: { status: 200 } } }, "--only", "link-reuse");
+    expect(loose.code).toBe(2);
+    expect(loose.out).toContain("Nothing was tried");
+    expect((await check(config(await practice(SECURE)), "--only", "link-reuse")).code).toBe(0);
+  });
+});
+
+describe("a login name from the address", () => {
+  it("makes a safe username and keeps it stable and distinct", () => {
+    expect(usernameFromEmail("reuse@sc.test")).toBe("reuse");
+    expect(usernameFromEmail("no-such-user@sc.test")).toBe("no_such_user");
+    expect(usernameFromEmail("ab@x")).toBe("ab_sc");
+    expect(usernameFromEmail("reuse@sc.test")).toBe(usernameFromEmail("reuse@sc.test"));
+    for (const e of ["reuse@sc.test", "no-such-user@sc.test", "nobody-here@sc.test", "known-l2x3k4@sc.test", "control@sc.test"])
+      expect(usernameFromEmail(e), e).toMatch(/^[a-z0-9_]{3,20}$/);
+  });
+});
+
+// An app whose sign-up form needs a username as well as an email, like many
+// real ones. {username} has to reach it for any account to be created.
+async function usernameApp() {
+  const users = new Map<string, string>();
+  const seen: string[] = [];
+  const links = new Map<string, string>();
+  const origin: string = await serve(async (req, res) => {
+    if (req.url === TOKEN_PATH) return void res.end(makeToken(origin));
+    let data = "";
+    for await (const c of req) data += c;
+    const b = JSON.parse(data || "{}");
+    const say = (status: number, text = "ok") => void res.writeHead(status).end(text);
+    if (req.url === "/signup") {
+      if (!/^[a-z0-9_]{3,20}$/.test(b.username ?? "")) return say(400, "a username is required");
+      seen.push(b.username);
+      users.set(b.email, b.password);
+      return say(201);
+    }
+    if (req.url === "/login") return say(users.get(b.email) === b.password ? 200 : 401);
+    if (req.url === "/forgot") {
+      if (!users.has(b.email)) return say(404, "No account");
+      const token = `t${links.size}${Math.random().toString(36).slice(2)}`;
+      links.set(token, b.email); // link never dies: a reuse hole
+      await appendFile(file, `${origin}/reset?token=${token}\n`);
+      return say(200, "Sent");
+    }
+    if (req.url === "/reset") {
+      const email = links.get(b.token);
+      if (!email) return say(400);
+      users.set(email, b.password);
+      return say(200);
+    }
+    say(404);
+  });
+  const cfg = config(origin, { signup: { path: "/signup", send: { email: "{email}", username: "{username}", password: "{password}" } } });
+  return { cfg, seen };
+}
+
+describe("an app that needs a username", () => {
+  it("fills {username} from the address so the run can sign up and prove the hole", async () => {
+    const { cfg, seen } = await usernameApp();
+    const adapter = localAdapter(cfg, 150);
+    expect(await loginProblem(adapter)).toBeNull();
+    const r = await runHttp(adapter);
+    expect(r.tally.proven).toBeGreaterThanOrEqual(1);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const u of seen) expect(u).toMatch(/^[a-z0-9_]{3,20}$/);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+});
+
+describe("a login that must be retried", () => {
+  it("retries a refused login once but never rescues a wrong password", async () => {
+    const users = new Map<string, string>();
+    const clashed = new Set<string>();
+    const origin: string = await serve(async (req, res) => {
+      if (req.url === TOKEN_PATH) return void res.end(makeToken(origin));
+      let data = "";
+      for await (const c of req) data += c;
+      const b = JSON.parse(data || "{}");
+      const say = (s: number) => void res.writeHead(s).end("{}");
+      if (req.url === "/signup") return void (users.set(b.email, b.password), say(201));
+      if (req.url === "/login") {
+        if (users.get(b.email) !== b.password) return say(401); // a wrong password is always refused
+        if (!clashed.has(b.email)) return void (clashed.add(b.email), say(409)); // first good login clashes
+        return say(200);
+      }
+      say(404);
+    });
+    const on = localAdapter(config(origin, { login: { path: "/login", send: creds, worked: { status: 200 }, retry: true } }), 150, 10);
+    await on.signup("a@sc.test", "pw-right");
+    expect(await on.login("a@sc.test", "pw-wrong")).toBe(false); // retry does not turn a wrong password into a login
+    expect(await on.login("a@sc.test", "pw-right")).toBe(true); // but it clears the first clash
+    const off = localAdapter(config(origin, { login: { path: "/login", send: creds, worked: { status: 200 } } }), 150, 10);
+    await off.signup("b@sc.test", "pw-right");
+    expect(await off.login("b@sc.test", "pw-right")).toBe(false); // without retry the clash stands
+  });
+});
 
 describe("a forms and redirects app", () => {
   it("does not call a page that repeats the address a leak", async () => {

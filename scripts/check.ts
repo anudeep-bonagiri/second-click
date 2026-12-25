@@ -1,12 +1,13 @@
 // npm run check -- my-app.json
-// Runs the three checks on an app on this computer. Ends with 0 when all three
-// ran and found nothing, 1 when a hole was proven, and 2 when a check could not
-// run, because "not tested" is not a pass.
+// npm run check -- my-app.json --only link-reuse
+// Runs the three checks, or the ones named after --only, on an app on this
+// computer. Ends with 0 when they all ran and found nothing, 1 when a hole was
+// proven, and 2 when a check could not run, because "not tested" is not a pass.
 
 import { readFile } from "node:fs/promises";
 import { runHttp } from "../lib/httpRun.ts";
 import { SAY } from "../lib/findings.ts";
-import { localAdapter, loginProblem, readConfig } from "../lib/localApp.ts";
+import { localAdapter, loginProblem, readArgs, readConfig } from "../lib/localApp.ts";
 import { TOKEN_PATH, checkGate, makeToken } from "../lib/ownership.ts";
 
 const stop = (why: string): never => {
@@ -21,7 +22,7 @@ const NAMES = {
 };
 
 try {
-  const file = process.argv[2] ?? stop("Say which file describes your app: npm run check -- my-app.json");
+  const { file, only } = readArgs(process.argv.slice(2));
   const config = readConfig(await readFile(file, "utf8"));
   const app = localAdapter(config);
   const tag = `-${Date.now().toString(36)}`;
@@ -35,7 +36,7 @@ try {
   const problem = await loginProblem(app, tag);
   if (problem) stop(problem);
 
-  const { findings, tally } = await runHttp(app, tag);
+  const { findings, tally } = await runHttp(app, tag, only);
   console.log(`${app.name} at ${app.origin}`);
   console.log(`${tally.tried} tried: ${tally.proven} proven, ${tally.dropped} no hole found${tally.notTested ? `. ${tally.notTested} not tested, which is not a pass` : ""}`);
   for (const f of findings) {
