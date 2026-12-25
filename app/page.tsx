@@ -444,6 +444,14 @@ export default function Page() {
           </tbody>
         </table>
 
+        <p className="real">
+          On a real app: in Lemmy 0.19.3 a used reset link still logged in. In 0.19.4, with the project&rsquo;s own fix,
+          it did not.{" "}
+          <a href={`${REPO}#on-a-real-app-lemmy-before-and-after-its-own-fix`} target="_blank" rel="noopener noreferrer">
+            See the run
+          </a>
+        </p>
+
         <div className="again">
           <button type="button" className="run" onClick={runAll} aria-disabled={held || !snap}>
             Run all three checks

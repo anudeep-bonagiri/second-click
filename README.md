@@ -46,10 +46,12 @@ Stop it, start `npm run practice -- --fixed`, and the same command says `3 tried
 
 For your own app:
 
-1. Copy [examples/practice.json](examples/practice.json) and fill in your address and the paths and field names of your sign-up, forgot, reset and login requests. Add `"as": "form"` to a request that posts a form instead of JSON.
-2. In `login.worked`, say what a login that worked looks like: a `status`, a `location` it redirects to, or `bodyIncludes`.
+1. Copy [examples/practice.json](examples/practice.json) and fill in your address and the paths and field names of your sign-up, forgot, reset and login requests. Add `"as": "form"` to a request that posts a form instead of JSON. Any field can use `{email}`, `{password}` and `{token}`; `{username}` is filled from your address for a form that needs a login name as well.
+2. In `login.worked`, say what a login that worked looks like: a `status`, a `location` it redirects to, or `bodyIncludes`. If your app refuses two logins in the same second, add `"retry": true` to `login` and it tries once more after a short pause; a wrong password still fails both times.
 3. In `mail`, say where reset mail lands while you develop: `{ "file": "path/to/log" }` if your app prints it, or `{ "mailpit": "http://localhost:8025" }` for [Mailpit](https://mailpit.axllent.org). `link` is a pattern whose first group is the token.
 4. Run `npm run check -- my-app.json`. The first time, it prints one line to serve at `/.well-known/second-click.txt`. That file is how you show the app is yours.
+
+To run one check, name it: `npm run check -- my-app.json --only link-reuse`. The others are `old-link-after-new` and `account-existence`, and you can list more than one with commas. The setup and login checks still run first, and the result covers only the checks you named.
 
 What it does to keep the answer honest:
 
@@ -61,9 +63,52 @@ What it does to keep the answer honest:
 
 An earlier version got these wrong and accused correct apps. The tests in [lib/localApp.test.ts](lib/localApp.test.ts) now run it on five correct apps that are easy to accuse, and on one whose setup file is wrong.
 
-It signs up four test accounts ending in `@sc.test` in your development database each time. The command ends with 0 when all three checks ran and found nothing, 1 when a hole was proven, and 2 when a check could not run.
+It signs up one test account for the login check and one for each check it runs, all ending in `@sc.test`, in your development database. The command ends with 0 when every check it was asked for ran and found nothing, 1 when a hole was proven, and 2 when a check could not run.
 
 It cannot do forms that need a CSRF token, a cookie or a CAPTCHA yet.
+
+## On a real app: Lemmy before and after its own fix
+
+[Lemmy](https://github.com/LemmyNet/lemmy) is an open-source Reddit alternative. Before release 0.19.4, its password reset link still worked after it had been used. The project fixed that in the open in [PR #4719](https://github.com/LemmyNet/lemmy/pull/4719).
+
+This run is about that one fix, so it makes one check: same link twice. I ran it on the official images, on my own computer, on the last release before the fix and the first one with it. I ran each twice from an empty database on December 24, 2026, and got the same answer both times. Nothing was pointed at a public Lemmy server.
+
+To repeat it you need Docker. Start the small proxy in one terminal and leave it running:
+
+```
+node examples/lemmy-proxy.ts
+```
+
+Then, in a second terminal:
+
+```
+LEMMY_VERSION=0.19.3 bash examples/lemmy-up.sh
+npm run check -- examples/lemmy.json --only link-reuse
+```
+
+```
+Lemmy (local) at http://127.0.0.1:48620
+1 tried: 1 proven, 0 no hole found
+  Same link twice: proven. the same link was used 2 times and a login succeeded with a password set on a later use
+    An attacker needs first: one old link
+```
+
+```
+LEMMY_VERSION=0.19.4 bash examples/lemmy-up.sh
+npm run check -- examples/lemmy.json --only link-reuse
+```
+
+```
+Lemmy (local) at http://127.0.0.1:48620
+1 tried: 0 proven, 1 no hole found
+  Same link twice: no hole found. the second use set no working password
+```
+
+`bash examples/lemmy-down.sh` removes the containers, the network and the database when you are done.
+
+The proxy is there because Lemmy has no place to put the owner file. [examples/lemmy-proxy.ts](examples/lemmy-proxy.ts) serves `/.well-known/second-click.txt` and passes every other request on to Lemmy. [examples/lemmy-up.sh](examples/lemmy-up.sh) starts Lemmy, Postgres and Mailpit on `127.0.0.1` only, opens sign-up and raises the sign-up limit so the test accounts can be made.
+
+Thank you to the Lemmy maintainers for fixing it in the open. That is what lets anyone check the before and the after.
 
 ## A run on code I did not write
 
@@ -74,7 +119,7 @@ I ran the same three checks on my own machine against a popular open-source logi
 ```
 npm run build
 npm run start
-npm test             # 49 tests: the rules, the runner and the local command
+npm test             # 56 tests: the rules, the runner and the local command
 ```
 
 ## Not built yet

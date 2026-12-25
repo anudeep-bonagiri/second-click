@@ -18,3 +18,21 @@ flaws on: false. tried 3 proven 0 dropped 3
   link-reuse: dropped. the link was used again but no later login succeeded, so reuse is not proven
   old-link-after-new: dropped. the old link did not produce a working login after a newer reset was sent
 ```
+
+## 2026-12-24 20:51 PASS command: `npm run check -- examples/lemmy.json --only link-reuse`
+Commit: 0437da6
+Lemmy before and after its own fix for a reset link that could be used again (https://github.com/LemmyNet/lemmy/pull/4719). Official images on this computer, two runs each from an empty database, the same output both times. Copied from the terminal by hand, because the command ends with 1 when it proves a hole.
+
+Lemmy 0.19.3, the last release before the fix. Exit 1.
+```
+Lemmy (local) at http://127.0.0.1:48620
+1 tried: 1 proven, 0 no hole found
+  Same link twice: proven. the same link was used 2 times and a login succeeded with a password set on a later use
+    An attacker needs first: one old link
+```
+Lemmy 0.19.4, the first release with it. Exit 0.
+```
+Lemmy (local) at http://127.0.0.1:48620
+1 tried: 0 proven, 1 no hole found
+  Same link twice: no hole found. the second use set no working password
+```

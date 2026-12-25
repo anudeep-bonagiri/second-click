@@ -759,6 +759,21 @@ button {
   font-weight: 600;
 }
 
+.real {
+  margin-top: 16px;
+  margin-bottom: 0;
+  padding-top: 12px;
+  border-top: 2px solid var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.manual .real a {
+  display: block;
+  width: fit-content;
+  font-weight: 700;
+}
+
 .manual table {
   width: 100%;
   border-collapse: collapse;
