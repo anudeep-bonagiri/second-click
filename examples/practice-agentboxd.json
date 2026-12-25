@@ -1,0 +1,14 @@
+{
+  "name": "Practice app",
+  "origin": "http://127.0.0.1:4310",
+  "signup": { "path": "/signup", "send": { "email": "{email}", "password": "{password}" } },
+  "forgot": { "path": "/forgot", "send": { "email": "{email}" } },
+  "reset": { "path": "/reset", "send": { "token": "{token}", "password": "{password}" } },
+  "login": {
+    "path": "/login",
+    "send": { "email": "{email}", "password": "{password}" },
+    "worked": { "status": 200 }
+  },
+  "mail": { "type": "agentboxd" },
+  "link": "token=([\\w-]+)"
+}

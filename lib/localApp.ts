@@ -1,11 +1,13 @@
 // Points the three checks at an app on your own computer, from one small JSON
 // file that says where its forms post to and where its mail lands in
-// development. Every request goes to this computer: any other address is
-// refused before anything is sent, and redirects are read, never followed.
+// development. Every request to the app goes to this computer: any other address
+// is refused before anything is sent, and redirects are read, never followed.
+// Only the mail can come from outside, from the Agentboxd inboxes made for the run.
 
 import { readFile } from "node:fs/promises";
+import type { Postbox, Watch } from "./agentboxd.ts";
 import type { CheckId } from "./findings.ts";
-import { CHECKS, PASSWORDS, type TargetAdapter } from "./httpRun.ts";
+import { CHECKS, PASSWORDS, testAddress, type TargetAdapter } from "./httpRun.ts";
 
 interface Call {
   path: string;
@@ -26,8 +28,9 @@ export interface LocalAppConfig {
   // refuse two logins in quick succession (a session-token clash or a throttle).
   // It never rescues a wrong password: that fails both times.
   login: Call & { worked: { status?: number; location?: string; bodyIncludes?: string }; retry?: boolean };
-  // Where the reset mail lands: a file the app prints it to, or Mailpit.
-  mail: { file: string } | { mailpit: string };
+  // Where the reset mail lands: a file the app prints it to, Mailpit, or real
+  // inboxes from Agentboxd. `wait` is the time limit in seconds for one mail.
+  mail: { file: string } | { mailpit: string } | { type: "agentboxd"; wait?: number };
   // Finds the reset token in the mail. The first group is the token.
   link: string;
 }
@@ -97,6 +100,11 @@ export function readConfig(text: string): LocalAppConfig {
     if (!/^\/(?!\/)/.test(c[k].path ?? "")) throw new Error(`${k} needs a path that starts with one slash, like /login.`);
   }
   if ("mailpit" in c.mail) c.mail.mailpit = localOrigin(c.mail.mailpit);
+  else if ("type" in c.mail) {
+    if (c.mail.type !== "agentboxd") throw new Error('The only mail type is "agentboxd".');
+    const { wait = 60 } = c.mail;
+    if (!(wait >= 1 && wait <= 120)) throw new Error("mail wait is a time limit in seconds, from 1 to 120.");
+  } else if (!c.mail.file) throw new Error('mail needs "file", "mailpit" or "type": "agentboxd".');
   c.origin = localOrigin(c.origin);
   return c;
 }
@@ -107,8 +115,13 @@ const WAIT_MS = 10_000;
 const RETRY_MS = 1_100;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETRY_MS): TargetAdapter {
+const mailWait = (c: LocalAppConfig) => ("type" in c.mail ? (c.mail.wait ?? 60) * 1000 : WAIT_MS);
+
+// postbox holds the Agentboxd inboxes when mail is read there. Without one the
+// checks that need mail say so, and the rest still run.
+export function localAdapter(c: LocalAppConfig, waitMs = mailWait(c), retryMs = RETRY_MS, postbox: Postbox | null = null): TargetAdapter {
   const link = new RegExp(c.link);
+  const canRead = !("type" in c.mail) || !!postbox;
 
   async function send(call: Call, values: Record<string, string>): Promise<Response> {
     // {username} is derived from the address, so a form that needs a login name
@@ -138,12 +151,17 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETR
 
   // Mail already there before the request does not count. The returned function
   // reads only what is new.
-  async function mailbox(email: string): Promise<() => Promise<string | null>> {
+  async function mailbox(email: string): Promise<Watch> {
+    if ("type" in c.mail) {
+      if (postbox) return postbox.watch(email, tokenIn);
+      return { next: async () => null, why: async () => "AGENTBOXD_API_KEY is not set, so no mail could be read" };
+    }
+    const why = async () => undefined;
     if ("file" in c.mail) {
       const { file } = c.mail;
       const all = () => readFile(file, "utf8").catch(() => "");
       const before = (await all()).length;
-      return async () => tokenIn((await all()).slice(before));
+      return { next: async () => tokenIn((await all()).slice(before)), why };
     }
     const { mailpit } = c.mail;
     const list = async (): Promise<string[]> => {
@@ -152,7 +170,7 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETR
       return ((await r.json()).messages ?? []).map((m: { ID: string }) => m.ID);
     };
     const before = new Set(await list());
-    return async () => {
+    const next = async () => {
       for (const id of await list()) {
         if (before.has(id)) continue;
         const m = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
@@ -161,26 +179,30 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETR
       }
       return null;
     };
+    return { next, why };
   }
 
   return {
     name: c.name ?? "Your app",
     origin: c.origin,
+    address: postbox ? (name) => postbox.address(name) : undefined,
     async signup(email, password) {
       await send(c.signup, { email, password });
     },
     async forgot(email, wantsMail = true) {
-      const read = wantsMail ? await mailbox(email) : null;
+      const mail = wantsMail ? await mailbox(email) : null;
       const t0 = performance.now();
       const res = await send(c.forgot, { email });
       const body = await res.text();
       const ms = Math.round(performance.now() - t0);
       let token: string | null = null;
-      if (read) {
-        for (const end = Date.now() + waitMs; !(token = await read()) && Date.now() < end; ) await pause(100);
+      if (mail) {
+        const end = Date.now() + (canRead ? waitMs : 0);
+        while (!(token = await mail.next(end - Date.now())) && Date.now() < end) await pause(100);
       }
+      const noMail = mail && !token ? await mail.why() : undefined;
       // A page that repeats the address back is not giving anyone away.
-      return { status: res.status, bodyText: body.replaceAll(email, "{email}"), ms, token };
+      return { status: res.status, bodyText: body.replaceAll(email, "{email}"), ms, token, noMail };
     },
     async reset(token, password) {
       await send(c.reset, { token, password });
@@ -207,7 +229,7 @@ export function localAdapter(c: LocalAppConfig, waitMs = WAIT_MS, retryMs = RETR
 // Before any verdict: a new account, the right password, then a wrong one. If
 // the login rule cannot tell those apart, a "proven" would mean nothing.
 export async function loginProblem(adapter: TargetAdapter, tag = ""): Promise<string | null> {
-  const email = `control${tag}@sc.test`;
+  const email = testAddress(adapter, "control", tag);
   await adapter.signup(email, PASSWORDS.start);
   if (!(await adapter.login(email, PASSWORDS.start))) {
     return 'A new account could not log in. Check signup, login and login "worked" in your file.';

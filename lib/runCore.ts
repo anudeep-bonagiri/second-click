@@ -4,9 +4,9 @@
 // show the exact move it made.
 //
 // Here the target is the in-memory practice app, so the full loop runs with no
-// email provider. Against a real app the sign-up and the reset link arrive
-// through an Agentboxd inbox and its wait call; that path is not wired yet and
-// the screen says so. The judging logic below does not change between the two.
+// email provider. Against an app on your own computer httpRun.ts makes the same
+// steps over HTTP, and the mail can arrive in real Agentboxd inboxes. The
+// judging logic does not change between the two.
 
 import {
   judgeLinkReuse,

@@ -6,8 +6,8 @@
 //
 // Before any check, the ownership gate in ownership.ts must pass: the target
 // has to serve a matching token at /.well-known/second-click.txt, or the run
-// refuses. Reset mail is caught locally by the target and the token is read
-// back through the adapter; nothing is emailed and nothing leaves the machine.
+// refuses. The adapter reads the reset mail: from a file or Mailpit on this
+// computer, or from the Agentboxd inboxes made for the run.
 
 import {
   judgeLinkReuse,
@@ -27,14 +27,18 @@ export interface ForgotResult {
   status: number;
   bodyText: string;
   ms: number;
-  // The reset token read from the locally caught mail, or null if none.
+  // The reset token read from the mail, or null if none.
   token: string | null;
+  // Why there is no token, when more is known than that no mail came.
+  noMail?: string;
 }
 
 // One adapter per target. Each method is one real request to the running app.
 export interface TargetAdapter {
   name: string;
   origin: string; // e.g. http://127.0.0.1:4951
+  // The real address for a test account, when the run has inboxes of its own.
+  address?(name: string): string;
   signup(email: string, password: string): Promise<void>;
   // wantsMail is false when only the answer matters, so there is no mail to wait for.
   forgot(email: string, wantsMail?: boolean): Promise<ForgotResult>;
@@ -74,6 +78,17 @@ export const PASSWORDS = { start: "Sc-start-4821-Kq", first: "Sc-first-5937-Wm",
 
 export const CHECKS: CheckId[] = ["link-reuse", "old-link-after-new", "account-existence"];
 
+// The test accounts each check needs, on top of "control" for the login check.
+export const ACCOUNTS: Record<CheckId, string[]> = {
+  "link-reuse": ["reuse"],
+  "old-link-after-new": ["oldlink"],
+  "account-existence": ["known", "no-such-user", "nobody-here"],
+};
+
+// .test is reserved and reaches nobody, so an address with no inbox behind it
+// can never be someone else's.
+export const testAddress = (adapter: TargetAdapter, name: string, tag: string) => adapter.address?.(name) ?? `${name}${tag}@sc.test`;
+
 // tag goes into the test addresses, so an app that keeps its accounts between
 // runs gets new ones each time. only lists the checks to run. A check that is
 // not on it makes no request and has no finding.
@@ -90,11 +105,10 @@ export async function runHttp(adapter: TargetAdapter, tag = "", only: CheckId[] 
 
   // Distinct addresses per check so one running server stays isolated without
   // a restart. Each is signed up fresh on the target.
-  const REUSE = `reuse${tag}@sc.test`;
-  const OLD = `oldlink${tag}@sc.test`;
-  const KNOWN = `known${tag}@sc.test`;
-  const UNKNOWN = `no-such-user${tag}@sc.test`;
-  const STRANGER = `nobody-here${tag}@sc.test`;
+  const at = (check: CheckId) => (only.includes(check) ? ACCOUNTS[check].map((name) => testAddress(adapter, name, tag)) : []);
+  const [REUSE] = at("link-reuse");
+  const [OLD] = at("old-link-after-new");
+  const [KNOWN, UNKNOWN, STRANGER] = at("account-existence");
 
   const findings: Finding[] = [];
   const add = (f: Finding) => {
@@ -135,7 +149,7 @@ export async function runHttp(adapter: TargetAdapter, tag = "", only: CheckId[] 
         else stillIn = await adapter.login(REUSE, PASSWORDS.first);
       }
     }
-    add(judgeLinkReuse({ mailArrived: !!f.token, uses, stillIn }));
+    add(f.noMail ? untested("link-reuse", `${f.noMail}, so the link was never tested`) : judgeLinkReuse({ mailArrived: !!f.token, uses, stillIn }));
   }
 
   // Check 2: an older link, after the newer one has been used.
@@ -161,7 +175,8 @@ export async function runHttp(adapter: TargetAdapter, tag = "", only: CheckId[] 
         else stillIn = await adapter.login(OLD, PASSWORDS.first);
       }
     }
-    add(judgeOldLink({ mailArrived: !!old.token, newerLink, newerLinkUse, oldLinkUse, stillIn }));
+    const noMail = old.noMail ?? newer?.noMail;
+    add(noMail ? untested("old-link-after-new", `${noMail}, so the old link was never tested`) : judgeOldLink({ mailArrived: !!old.token, newerLink, newerLinkUse, oldLinkUse, stillIn }));
   }
 
   // Check 3: a page that reveals which emails have accounts.
